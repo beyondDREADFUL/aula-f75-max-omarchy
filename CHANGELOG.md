@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-22 (command line and config)
+- `f75ctl --dry-run gif` no longer writes the image to a connected keyboard's LCD.
+- Fn-layer macros over the dongle are refused before they replace the macro store, and macros
+  that are too long before the first packet instead of half way.
+- Animated PNGs work, and a GIF without a frame delay plays at 100 ms per frame, not 2.
+- A missing pillow, a bad `keycolors` colour, and `--fps`, `--delay` or
+  `--background-brightness` out of range give an error message instead of a traceback.
+- A config with, say, `device = "wired"` outside its section, `inf` or `nan` falls back to the
+  defaults instead of stopping every theme change.
 ## 2026-12-22 (unplugging and install)
 - Unplugging the cable or the dongle runs an apply, as intended: the widget shows the keyboard
   as gone, and a dongle that stays gets the theme. systemd ignored the old rule on unplug.
