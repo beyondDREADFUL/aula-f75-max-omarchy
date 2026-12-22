@@ -58,6 +58,19 @@ class Scripts(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertTrue((self.home / "enabled").exists())
 
+    def test_the_installed_widget_is_complete_and_current(self):
+        plugin = self.omarchy / "plugins" / ID
+        (plugin / "ui").mkdir(parents=True)
+        (plugin / "ui/Removed.qml").write_text("")
+        self.assertEqual(self.run_script("install.sh").returncode, 0)
+        self.assertEqual({p.name for p in (plugin / "ui").iterdir()},
+                         {p.name for p in (REPO / "ui").iterdir()})
+        # it has the libraries it needs, without the repository
+        out = subprocess.run([plugin / "bin/aula-f75", "nope"], env=self.env, cwd="/",
+                             capture_output=True, text=True, timeout=20)
+        self.assertNotIn("not installed", out.stdout)
+        self.assertIn("error", json.loads(out.stdout))
+
     def test_a_widget_that_cannot_be_enabled_does_not_stop_the_install(self):
         out = self.run_script("install.sh", BROKEN="1")
         self.assertEqual(out.returncode, 0, out.stderr)

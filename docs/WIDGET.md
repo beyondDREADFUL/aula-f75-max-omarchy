@@ -1,83 +1,97 @@
-# AULA F75 Max
+# The bar widget
 
-Omarchy bar widget for the AULA F75 Max, built on `f75ctl theme` and
-`f75ctl`, from Omarchy's own UI components.
+A keyboard icon in the bar, and a panel that shows the keyboard as it is lit.
 
-- The bar shows a fixed keyboard icon in the bar's own colour, like the other icons. Left-click opens the panel,
-  right-click returns the keyboard to the theme colour, and the scroll wheel changes
-  the brightness one step per notch. The tooltip shows the colour, effect, brightness,
-  connection and whether music is on. While music plays, right-click and the wheel change nothing.
-- The icon dims when no keyboard is connected. With **Hide when disconnected**
-  (Setup › Plugins, `hideWhenDisconnected`) it leaves the bar instead.
-- **Every choice applies at once**, except the hex field, which waits for Apply.
+- **Left-click** opens the panel, **right-click** returns the keys to the theme's colour, and the
+  **wheel** changes the brightness one step per notch. The tooltip names what the keys show, the
+  brightness and the connection. While music plays, right-click and the wheel change nothing.
+- The icon dims when no keyboard is connected. With **Hide when disconnected** (Setup › Plugins,
+  `hideWhenDisconnected`) it leaves the bar instead.
 
-## The panel
+## Looks
 
-| Section | What it does |
+A *look* says how colour is spread over the 80 keys: one colour, a colour for each group of keys,
+or a fade across the board, each with keys painted on top. Its colours are your own, or the
+theme's (main, second, third, soft, dim). A look made of theme colours changes with the theme; your
+own colours stay.
+
+**A look stays until you choose another**, through theme changes, logins and unplugging.
+
+| In the panel | What it does |
 |---|---|
-| Header | connection (`CABLE`, `2.4G` with the battery level, in a warning colour below 20%, or `OFFLINE`) |
-| Status | a colour chip (the rainbow as a strip, a note while music plays), then what the keys show: Theme colour, a hex, Rainbow or Music, with a pin mark when kept; the effect (or the bar colours) in a pill; below, how it relates to the theme; **Reset** at the right when the keys differ from the theme. Not connected: only this line, saying to plug in the cable or the dongle |
-| COLOUR | the theme's colours (accent, red, yellow, green, cyan, blue, magenta, each as the keys would show it, repeats left out) and a row of bright colours that starts with a rainbow swatch (toggles the firmware's rainbow on the current effect, shown as a rainbow strip in the status line); a hex field with a live preview and Apply; the **Keep when the theme changes** switch |
-| LIGHT | brightness 1-5 (slider); the effect, picked from a dropdown; speed 0-5 for effects other than static; the transition (none, fade, wave, burst) used for the next colour change over the cable, shown only when it applies (static effect, no rainbow, cable connected) |
-| MUSIC | the visualiser switch in the section header (needs the USB cable; over 2.4G the section says so), with two dropdowns: the bar colour and what shows behind the bars. While music plays, COLOUR and LIGHT are locked with "Music is driving the keys" |
+| Changes with the theme | Theme, Two-tone, Layers, Theme fade, Focus, Arena |
+| Same on every theme | White, Sunset, Ocean, Aurora, Candy, Spectrum |
+| Yours | the looks you saved, with the motion they were saved with, and "Not saved" while the keys show something you haven't kept. The pencil and the bin on a selected look rename and delete it |
 
-A colour picked here is sent exactly as shown (`apply --exact`). The swatches
-already show what the keys get, and the keyboard's firmware applies its own white
-balance (docs/HANDBOOK.md §5).
+### Changing a look
 
-A colour lasts until the next theme change, when the theme hook sets the theme
-colour again. **Keep when the theme changes** shows whether the colour is pinned: switching it
-on pins the colour the keys have now, so it survives theme changes, login and
-reconnects; a colour picked while it is on replaces the pin. Switching it off releases it.
+**Change this look**, `e` or a click on the drawn keyboard starts from what the keys show. Pick a
+colour and:
 
-**Reset to theme**, shown under the Keyboard and Theme boxes when the keys differ from the theme (and right-click on the icon), clears a pin, a hand-picked colour and the
-rainbow, and returns to the theme colour. The effect stays.
+- **Single keys**: click or drag over keys; the eraser gives them back what is underneath.
+- **Groups**: click a group on the keyboard or by name.
+- **Whole keyboard**: one colour for all.
+- **Fade**: two to five colours, and a direction.
 
-The effect and speed chosen here are remembered over the config's `[lighting]`
-(`f75ctl theme set-effect NAME --speed N`). The rainbow swatch toggles the
-firmware's rainbow flag on the current effect (`f75ctl theme set-rainbow on|off`); it does
-not change the effect. It stays through brightness, speed, theme changes and choosing
-another effect. Picking a colour or Reset turns it off and keeps the effect.
+The colours are the theme's, ten fixed ones, or any from the colour field or typed as a hex code.
+Every step shows on the keys at once. **Undo** takes back a step, **Cancel** all of them.
+**Save to yours** keeps the look under a name; an existing name is replaced. Esc, or closing the
+panel, keeps the work as "Not saved".
 
-Music runs `f75ctl music` in the background; changing the bar colour or the background restarts it (the bars: green-yellow-red, rainbow, reverse-rainbow, gradient, spectrum-cycle or a solid colour; behind them: Dark, theme, spectrum-cycle or a solid colour; with the music off a choice is only remembered), and switching it off returns
-the keyboard to the theme colour. With the theme-colour background, a theme change
-moves the background to the new colour at once; the keys take the theme colour when
-music stops.
+## Motion
 
-## Keybindings
+The firmware's own effects, their speed, and its rainbow. An effect can show only one colour, so
+the keys take the look's main colour; **Still** brings the look back. For still looks over the
+cable, "Going from one look to the next" picks how the keys change: at once, a fade, a wave or a
+burst. Small edits are never animated, because the animation begins with a short dark moment
+([HANDBOOK.md](HANDBOOK.md) §4.4).
+
+## Music
+
+Bars that follow the system sound (needs the USB cable and `cava`). Pick the bars and what shows
+behind them; while music plays, the rest is locked. The look comes back when it stops.
+
+## Keys
+
+| Key | In the panel |
+|---|---|
+| arrows, Enter | pick a look |
+| Tab | next section |
+| `+` `-` | brightness |
+| `e`, `u` | change this look, undo |
+| `m` | music on or off |
+| Esc | back, then close |
+
+For your own key bindings:
 
 ```bash
-omarchy-shell beyond.aula-f75 toggle        # open or close the panel
+omarchy-shell beyond.aula-f75 toggle        # open or close the panel (also open, close)
+omarchy-shell beyond.aula-f75 look sunset   # any look's id; `f75ctl theme looks` lists them
+omarchy-shell beyond.aula-f75 nextLook      # or previousLook
 omarchy-shell beyond.aula-f75 brighter      # or dimmer, or brightness 3
 omarchy-shell beyond.aula-f75 music         # music on or off
-omarchy-shell beyond.aula-f75 reset         # back to the theme colour
+omarchy-shell beyond.aula-f75 reset         # back to the theme's colour
 ```
 
 ## How it stays current
 
-No polling while the panel is closed. The widget refreshes when it loads, when the
-panel opens, after each action, and a moment after the shell's theme accent changes
-(long enough for the keyboard hook to finish). Plugging in or pulling out the cable or
-dongle makes udev run `f75ctl theme apply`, which writes the connected transports to
-`~/.local/state/omarchy/aula-f75/devices`; the widget watches that file. It also watches `state.json` there, which every change to the
-keyboard rewrites, so the copies on other monitors and changes made with `f75ctl` show too.
-The battery is
-read only when the panel opens over 2.4G.
+No polling. The widget asks its helper for the status when it loads, when the panel opens and
+after each action, and watches two files in `~/.local/state/omarchy/aula-f75`: `state.json`,
+rewritten by every change to the keyboard, and `devices`, rewritten on every plug and unplug. So
+the copies on other monitors, and changes made with `f75ctl`, show too. The battery is read only
+when the panel opens over 2.4G.
 
-The widget shows what was last sent, not changes made with the keyboard's own Fn keys
-(colour, effect, speed): the keyboard doesn't report them, and reading the keys back is
-slow and can't name an effect (docs/HANDBOOK.md §5.3). A brightness set with Fn+Up/Down
-shows after the next apply over the cable.
+It shows what was last sent, not changes made with the keyboard's own Fn keys: the keyboard
+doesn't report them (HANDBOOK.md §5.3). A brightness set with Fn+Up/Down shows after the next
+apply over the cable.
 
 ## Files
 
-- `AulaF75.qml`: the bar icon and the panel.
-- `bin/aula-f75`: helper that wraps the controller and `f75ctl`. Every
-  command prints one line of JSON: `status`, `palette`, `preview`, `apply`, `reset`,
-  `rainbow`, `effect`, `transition`, `brightness`, `choices`, `battery`, `music start|stop`.
-  It reads the controller through `f75ctl theme status --json`. The widget reads its
-  effect, bar and background lists from `choices`, so they are defined in one place.
-- When the keyboard is not connected or busy (for example while music runs), the helper
-  says so (`keyboard not connected` or `keyboard busy`) and the widget shows that message
-  instead of reporting success.
-- `manifest.json`: plugin manifest.
+- `AulaF75.qml`: the bar icon, the commands and the window.
+- `ui/LooksPanel.qml`: the panel, given a status and asking for commands; the other files in `ui/`
+  are its parts. `ui/Looks.js` draws looks before the keyboard has answered, in the same way as
+  `theme/looks.py`; `tests/test_panel.py` compares the two.
+- `bin/aula-f75`, `theme/widget.py`: the helper. Every command prints one line of JSON: the full
+  status, or `{"ok": false, "error": ...}`. `theme/widget.py` lists the commands.
+- `dev/render ui/LooksPanel.qml out.png --set status=@FILE.json`: draws the panel off screen from
+  a saved `bin/aula-f75 status`.

@@ -29,7 +29,7 @@ theme change ──> hooks/theme-set.d ──┐
 login        ──> hooks/post-boot.d ──┼─> f75ctl-theme-queue (debounce)
 plug/unplug  ──> udev ─> systemd ────┘            │
                                                   ▼
-bar widget ──> bin/aula-f75 ──> f75ctl theme apply     (theme/)
+bar widget ──> bin/aula-f75 ──> the theme controller   (theme/)
                                                   │
 you ──> f75ctl light|keycolors|remap|music|... ───┤                    (aula_f75/cli.py)
                                                   ▼
@@ -41,9 +41,9 @@ you ──> f75ctl light|keycolors|remap|music|... ───┤                 
 | Part | Role |
 |---|---|
 | `aula_f75/` | Protocol library, standard library only. `hidraw.py` (find nodes, ioctls), `device.py` (cable and dongle behind one interface, the lock), `layout.py`, `lighting.py`, `keymap.py`, `lcd.py`, `music.py`, `transition.py`, `cli.py` (`f75ctl`) |
-| `theme/` | Theme accent to keyboard: `color.py` (colour choice), `config.py` (config, state, pin, theme), `controller.py` (the `f75ctl theme` command) |
+| `theme/` | Looks and theme colours to keyboard: `looks.py` (what a look is and the colour of each key), `color.py` (colour choice), `config.py` (config, state, saved looks, theme), `controller.py` (the `f75ctl theme` command), `widget.py` (the widget's helper) |
 | `bin/` | Thin entry points: `f75ctl` (with `f75ctl theme`), `f75ctl-theme-queue` (hooks), `aula-f75` (widget helper) |
-| `AulaF75.qml`, `manifest.json` | Bar widget (docs/WIDGET.md) |
+| `AulaF75.qml`, `ui/`, `manifest.json` | Bar widget (docs/WIDGET.md) |
 | `hooks/`, `system/` | Omarchy hooks, udev rule, one-shot systemd unit |
 
 Nothing runs in the background. The theme hook, login hook and udev events each start one
@@ -178,6 +178,11 @@ The 576-byte table is `[slot, R, G, B]` at offset `slot x 4` for each key slot, 
 the last two bytes. Then an effect command with mode `0x80` shows it. Over the dongle the
 same table goes as command `14` (§8).
 
+Measured over the cable (**read**, 2026-12-22): writing the table takes 0.64 s at the normal
+pacing and 0.083 s at live-frame pacing (§4.4), which the keyboard also stores correctly while
+frames arrive. The table stays stored behind a static effect: sending only the effect command with
+mode `0x80` (0.18 s) brings the pattern back, or shows it at another brightness.
+
 ### 4.3 Live frames (`20`)
 
 What is known (**seen** unless noted):
@@ -198,13 +203,13 @@ Live frames are used by the music visualiser (§9) and by colour transitions (§
 
 ### 4.4 Colour transitions
 
-A change from one static colour to another over the cable can animate: `fade`, `wave` (left
+A change from one still look to another over the cable can animate, each key from its own old colour to its own new one: `fade`, `wave` (left
 to right) or `explode` (out from the middle), each key following its grid position with a
 soft edge (`aula_f75/transition.py`). The order was found by trying the alternatives
 (**seen**):
 
 1. One live frame in the old colour, so the keyboard shows live frames.
-2. The new effect, sent at live-frame pacing (4 ms per packet instead of 35 ms) so it fits
+2. The new effect (for a pattern the table, then the effect), sent at live-frame pacing (4 ms per packet instead of 35 ms) so it fits
    between two frames. The keyboard accepts it (`04 18`, `04 13`, `04 02` ack `01`;
    `04 f0` may not have acked yet, but the effect is set).
 3. The animation, about 20 frames per second.
@@ -213,7 +218,8 @@ When the frames stop, the keyboard is already on the new effect. Setting the eff
 the animation flashed the old colour at the end; setting it before at the normal pacing
 flashed the new colour at the start. The keys still go dark for a moment as the animation
 starts, with or without the page-0 read; this looks like the firmware switching to live
-frames and has not been avoided.
+frames and has not been avoided. A look sent by the panel's editor, and any change of 8 keys or
+fewer, is therefore written without animation.
 
 ---
 
@@ -248,14 +254,12 @@ neutral (**seen**). **The red gain is a correct white balance**, so:
 
 ### 5.2 Brightness read-back
 
-Over the cable the apply reads page 0 of the table, takes the colour most key slots show
-(at least 80 % must agree), and finds the level at which the last applied colour is stored
-as that value (within 12). This keeps a level set with the keyboard's own keys
+Over the cable the apply reads page 0 of the table (Esc and F1-F12) and finds the level at which
+the colours last applied to those keys are stored as those values (`lighting.infer_level`). This keeps a level set with the keyboard's own keys
 (**read**: set 3, next apply kept 3). Music leaves its last frame in the table at full
 brightness, so the apply that ends it uses the stored level instead (`--stored-brightness`;
-before, level 2 came back as 5: **read**). It only reads back after a static colour: an animated
-effect dims the keys part of the time, which read as level 1 (**read**). If the keys are not uniform,
-or nothing fits, the stored level is used. The dongle has no read-back; it reuses the
+before, level 2 came back as 5: **read**). It only reads back after a still look: an animated
+effect dims the keys part of the time, which read as level 1 (**read**). If nothing fits, or those keys are dark in the look, the stored level is used. The dongle has no read-back; it reuses the
 stored level.
 
 ### 5.3 Changes made with the keyboard's Fn keys
@@ -370,7 +374,7 @@ reports the keyboard as not answering only when that is silent too. The last chu
   never lags). cava is required for music; without it `music` stops with "music needs
   cava".
 - Backgrounds: a named or hex colour at a chosen brightness, a hue cycle, or `theme`: the
-  colour the accent controller would set now (theme, `[theme_overrides]` or pin) at full
+  look's main colour now at full
   brightness, which the widget uses. `theme` is read at start and again on SIGHUP.
 - Cost (**read**, 15 s each, one core = 100 %): cava with any background about 4 %, 32 MiB;
   the test pattern 3 %. Two alternatives were tried and removed: a built-in numpy FFT via
@@ -379,10 +383,10 @@ reports the keyboard as not answering only when that is silent too. The last chu
   (screen colour via `grim`: 44-74 %, and an ordinary desktop averaged to near grey,
   which showed as white).
 - Holds the keyboard lock while running. When `music.background` says `theme`, `apply` (from
-  a theme change, a pin or a reset) sends SIGHUP to the pid in `music.pid` and returns at
+  a theme change or a new look) sends SIGHUP to the pid in `music.pid` and returns at
   once (logged `result=music background`); the bars' background changes on the next frame
   (**seen**). Otherwise a theme change waits up to 15 s, then is deferred. Either way
-  `music` applies the theme accent when it stops (`--after theme`, default).
+  `music` applies the look when it stops (`--after theme`, default).
 - Ctrl+C, SIGTERM and SIGHUP only set a flag that the loop checks between frames; the
   handlers are set before cava starts, so an early SIGHUP doesn't end the process. Stopping inside a
   frame left the keyboard waiting for the rest of it, and it then rejected the theme apply
@@ -390,24 +394,27 @@ reports the keyboard as not answering only when that is silent too. The last chu
 
 ---
 
-## 10. The accent controller
+## 10. The theme controller
 
 ### 10.1 Apply
 
-1. Resolve the colour: `--color` (as written with `--exact`), else a pin, else `fixed`
-   mode, else a `[theme_overrides]` entry (as written), else the theme accent through the
-   automatic choice (§10.2).
+1. Resolve the theme's main colour: `fixed` mode, else a `[theme_overrides]` entry (as written),
+   else the theme accent through the automatic choice (§10.2). The other roles come from the
+   theme's palette (`looks.roles`). Then the look (`look.json`, or `--color` for this once) gives
+   the colour of each key. With an effect or the rainbow on, only the look's main colour counts.
 2. Take the keyboard lock (wait up to 15 s; if busy, log `deferred` and stop), then read the
-   files and resolve the colour again: another apply may have run in the meantime.
-3. Cable: read page 0 for the brightness (§5.2), then either a transition (§4.4) when both
-   the old and the new effect are static and the colour changes, or one effect command;
-   then the LCD clock. Dongle: one `05` message with the stored brightness; when the
+   files and work it all out again: another apply may have run in the meantime.
+3. Cable: read page 0 for the brightness (§5.2), then a transition (§4.4) when both
+   the old and the new look are still and enough keys change, or the table and the effect command
+   (one effect command when all keys have one colour, or when only the brightness of the pattern in
+   the table changes); then the LCD clock. Dongle: one `05` message, or the table (`14`), with the stored brightness; when the
    keyboard doesn't answer (§8) the apply is logged as `result=skipped` and saves no state.
 4. Save state and log one line.
 
-About 0.57 s over the cable including the clock, 1.5 s with a 1 s transition, 0.1 s over
-the dongle (**read**). Theme changes don't wait for it: the hook only queues the apply.
-`--verify` reads the table and checks the keys against `calibrate(target, level)` within 18.
+Over the cable (**read**): 1.6 s with a 1 s transition, 0.9 s for a pattern without one, 0.6 s for
+one colour, an effect or a brightness. One colour over the dongle takes 0.1 s; a pattern was not
+measured there. Theme changes don't wait for it: the hook only queues the apply.
+`--verify` reads the table and checks each key against `calibrate(colour, level)` within 18.
 
 ### 10.2 Automatic colour choice
 
@@ -421,12 +428,14 @@ soft white that keeps their hue (warm if none); lightness is held in
 | Path | Content |
 |---|---|
 | `~/.config/omarchy/aula-f75/config.toml` | config (`config.example.toml` documents every key); never overwritten by install |
-| `~/.local/state/omarchy/aula-f75/state.json` | last apply: theme, accent, source, target, `target_rgb`, brightness, effect, `rainbow`, `picked` (a colour chosen by hand), transport |
-| `.../pin.json` | pinned colour, if any |
+| `~/.local/state/omarchy/aula-f75/state.json` | last apply: theme, accent, source, target, `target_rgb`, brightness, effect, `rainbow`, `picked` (a colour shown for now), transport, `keys` (what each key was given) and `table` (whether the keyboard should still hold that pattern) |
+| `.../look.json` | the current look and its id. A `pin.json` from version 2 is turned into one |
+| `~/.config/omarchy/aula-f75/looks.json` | the saved looks, at most 40. A file that can't be read is kept as `looks.json.bad` |
 | `.../effect.json` | effect, speed, `rainbow` (bool, any effect except off and custom) and `transition` chosen in the widget (override `[lighting]`) |
 | `.../music.pid`, `music.log`, `music.background`, `music.bars` | the visualiser started from the widget: `music.pid` holds `PID STARTTIME` (both checked against the live process); `music.background` and `music.bars` are its two dropdown choices |
 | `.../devices` | connected transports (`wired`, `wireless`, both or `none`), written by every apply and watched by the widget |
 | `.../theme.log` | one line per apply |
+| `.../choices.lock`, `music.lock` | held while a choice is read and rewritten, and while music is started or stopped |
 | `.../device.lock` | the keyboard lock, shared by the session and the systemd service; refused if the state folder is not a private directory owned by you |
 
 ---
@@ -435,18 +444,23 @@ soft white that keeps their hue (warm if none); lightness is held in
 
 ```bash
 f75ctl theme apply [--color HEX [--exact] [--pin] | --unpin] [--brightness N | --stored-brightness] [--verify] [--strict] [--dry-run]
-f75ctl theme reset                 clear the pin, the rainbow and a picked colour; apply the theme colour
+f75ctl theme looks [--json]        the looks; * marks the current one
+f75ctl theme look [ID|JSON]        show a look and keep it; without one, print the current look
+f75ctl theme save-look NAME | rename-look ID NAME | delete-look ID
+f75ctl theme reset                 the look `theme`, without the rainbow
 f75ctl theme unpin | status [--json] [--read-table] | read | set-brightness N
 f75ctl theme choices [--json]      effect, bar and background names (JSON; the widget's lists)
 f75ctl theme set-rainbow on|off [--speed N]   rainbow flag on the current effect, or off
 f75ctl theme set-effect NAME|default [--speed N]   widget's effect, over the config's
+f75ctl theme set-speed 0-5
 f75ctl theme set-transition none|fade|wave|explode
 f75ctl theme palette    the theme's colours as the keys would show them
 
 `--strict` (on apply, reset, set-effect, set-rainbow, set-brightness) exits 3 when the
 keyboard was not connected or busy, so nothing was applied. Without it those cases exit 0,
-so the theme hook and the systemd service never fail. `--unpin` on apply clears an earlier
-pin after the apply succeeds, unless `--pin` is given.
+so the theme hook and the systemd service never fail. `--pin` makes the
+colour the look; `unpin`, and `--unpin` after an apply that worked, go back to the look `theme` if
+the look is a single colour of your own, and leave any other look alone.
 
 f75ctl light <mode> [-c RRGGBB] [-b 0-5] [-s 0-5] [-d 0|1]
 f75ctl demo | keycolors esc=ff0000 ... [--default RRGGBB]
@@ -459,7 +473,7 @@ f75ctl --dry-run ...       print cable packets, send nothing
 f75ctl --dongle ...        use the dongle when the cable is also plugged in
 ```
 
-Required: Python 3.11+, and `jq` for the bar widget. Optional: `cava` for `music`, pillow
+Required: Python 3.11+, and `jq` for `install.sh` to enable the bar widget. Optional: `cava` for `music`, pillow
 for `gif`. `install.sh` stops on an older Python and lists the optional ones that are
 missing.
 
@@ -486,7 +500,7 @@ usage page 0xFF60 on the dongle's command interface.
 Checks:
 
 ```bash
-python3 -m unittest discover tests          # packets, calibration, colour choice
+python3 -m unittest discover tests          # packets, calibration, looks, helper, panel
 f75ctl theme apply --verify      # cable: keys match the expected stored colour
 f75ctl --dry-run light static -c 00ff00     # see the packets
 f75ctl music --test --seconds 5             # bars must move the whole time

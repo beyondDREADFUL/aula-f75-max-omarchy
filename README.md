@@ -1,24 +1,25 @@
 # AULA F75 Max for Omarchy
 
-Your **AULA F75 Max** follows your [Omarchy](https://omarchy.org) theme, and everything the vendor app does works on Linux, over the USB cable or the 2.4 GHz dongle.
+Your **AULA F75 Max** in the colours of your [Omarchy](https://omarchy.org) theme, or painted key by key, and everything the vendor app does works on Linux, over the USB cable or the 2.4 GHz dongle.
 
-<img src="docs/widget.png" alt="The bar widget panel: the theme colour, a colour of your own, and the music visualiser" width="760">
+<img src="docs/widget.png" alt="The bar widget panel: the gallery of looks, and a fade being changed" width="860">
 
 > **AULA F75 Max only** (cable `0c45:800a`, dongle `05ac:024f`). Other AULA keyboards, the plain F75 included, use different protocols.
 
 ## Features
 
-- **The theme's colour on the keys.** Every theme change, login and plug-in sets the keys to the theme's accent, adjusted to look right on the LEDs, or to a colour you choose per theme. Over the cable the new colour sweeps across the keys.
-- **A bar widget.** Colours (the theme's, presets, the firmware's rainbow, any hex), brightness, the 19 effects and their speed, and the music visualiser, from one panel.
+- **Looks.** A colour for every key: all in one, by groups of keys, fading across the board, or painted by hand. Pick one of the twelve that come with it, or make and save your own.
+- **Your theme on the keys.** Looks made of theme colours change with the theme, at every theme change, login and plug-in, adjusted to look right on the LEDs. Looks in your own colours stay as they are.
+- **A bar widget.** A picture of your keyboard as it is lit, the looks, a colour picker you paint with, brightness, the firmware's effects and the music visualiser, in one panel.
 - **Music visualiser.** Spectrum bars from your system sound, in the bar colour and background you pick.
 - **`f75ctl`**, a command line for the rest: per-key colours, key remaps and macros, the LCD clock and images, sleep and debounce, resets and the battery level.
-- **Nothing runs while idle.** No daemon and no polling: the keyboard keeps its colour, and a theme change costs about 0.05 s of CPU.
+- **Nothing runs while idle.** No daemon and no polling: the keyboard keeps its colour, and a theme change costs about 0.1 s of CPU.
 
 ## Install
 
 You need:
 - an AULA F75 Max and Omarchy (tested on Omarchy 4.0.6 and 4.6; other versions are untested)
-- `/usr/bin/python3` 3.11 or newer, and `jq` for the widget
+- `/usr/bin/python3` 3.11 or newer, and `jq` for `install.sh` to enable the widget
 - optionally [`cava`](https://github.com/karlstav/cava) for the music visualiser and `python-pillow` for LCD images (`install.sh` says which are missing)
 
 ```bash
@@ -41,38 +42,42 @@ f75ctl theme apply
 
 ## The widget
 
-A keyboard icon in the bar: **left-click** opens the panel, **right-click** returns the keys to the theme colour, and **scrolling** changes the brightness. The icon dims when no keyboard is connected; **Hide when disconnected** in Setup › Plugins removes it instead.
+A keyboard icon in the bar: **left-click** opens the panel, **right-click** returns the keys to the theme's colour, and **scrolling** changes the brightness. The icon dims when no keyboard is connected; **Hide when disconnected** in Setup › Plugins removes it instead.
 
 | Part | What it does |
 |---|---|
-| Header | the connection; over 2.4G the battery, in a warning colour when low |
-| Status line | what the keys show (the theme colour, a colour of yours, the rainbow or music) and the effect; **Reset** when the keys differ from the theme |
-| Colour | the theme's colours and presets (the first is the firmware's rainbow, which works with any effect), a hex field, and **Keep when the theme changes** |
-| Light | brightness, the effect, speed for animated effects, and how a new colour sweeps in over the cable |
-| Music | the visualiser switch (USB cable only), the bar colour and what shows behind the bars; while music plays, Colour and Light are locked |
+| Top | what the keys show, the connection and, over 2.4G, the battery; the keyboard drawn as it is lit. Click it to change the look |
+| Looks | the looks that change with the theme, the ones that are the same on every theme, and yours |
+| Motion | the firmware's effects, their speed and the rainbow, and how one still look turns into the next over the cable. An effect shows only one colour; the look comes back with **Still** |
+| Music | the visualiser switch (USB cable only), the bars and what shows behind them |
+| **Change this look** | paint single keys, groups or the whole keyboard, or fade between colours, with the theme's colours, fixed ones, or any colour from the field or as a hex code. Save it under a name to keep it |
 
-Every choice applies at once; only the hex field waits for Apply. Scrolling over a dropdown steps through its options.
+A look stays until you choose another. Every choice applies at once. While you paint, **Undo** goes back a step and **Cancel** goes back to where you started; closing the panel keeps your work as "not saved".
+
+With the panel open: arrows and Enter pick a look, Tab changes section, `+` and `-` set the brightness, `e` changes the look, `u` undoes, `m` turns music on or off, Esc goes back.
 
 To bind keys, for example with `bindd` in `~/.config/hypr/bindings.conf`:
 
 ```bash
 omarchy-shell beyond.aula-f75 toggle     # open or close the panel
+omarchy-shell beyond.aula-f75 nextLook   # or previousLook, or look sunset
 omarchy-shell beyond.aula-f75 brighter   # or dimmer, or brightness 3
 omarchy-shell beyond.aula-f75 music      # music on or off
-omarchy-shell beyond.aula-f75 reset      # back to the theme colour
+omarchy-shell beyond.aula-f75 reset      # back to the theme's colour
 ```
 
 More in [docs/WIDGET.md](docs/WIDGET.md).
 
-## The theme colour
+## The theme colours
 
-On every theme change the keys take the theme's accent. Saturated accents are used as they are, muted ones get more saturation, and grey or pale ones become a soft white. To choose the colour for a theme yourself, add it under `[theme_overrides]` in `~/.config/omarchy/aula-f75/config.toml`. [config.example.toml](config.example.toml) lists the bundled themes and every setting, such as showing the accent as an effect (`[lighting] effect = "breath"`) or syncing the LCD clock.
+The main colour is the theme's accent; the second, third and soft ones are picked from the rest of its palette to go with it. Saturated accents are used as they are, muted ones get more saturation, and grey or pale ones become a soft white. To choose the main colour for a theme yourself, add it under `[theme_overrides]` in `~/.config/omarchy/aula-f75/config.toml`. [config.example.toml](config.example.toml) lists the bundled themes and every setting, such as showing the accent as an effect (`[lighting] effect = "breath"`) or syncing the LCD clock.
 
 ```bash
 f75ctl theme status                           # the theme, its colour and the keyboard's state
+f75ctl theme looks                            # the looks; `look sunset` shows one
+f75ctl theme save-look "My desk"              # save what the keys show now
 f75ctl theme apply --color '#FF0000'          # a colour until the next theme change
-f75ctl theme apply --pin --color '#FF0000'    # a colour that stays across theme changes
-f75ctl theme reset                            # back to the theme colour
+f75ctl theme reset                            # back to the theme's colour
 ```
 
 ## Command line
@@ -81,7 +86,7 @@ f75ctl theme reset                            # back to the theme colour
 # lighting
 f75ctl light breath -c 00ffff                 # any effect and colour; -b brightness, -s speed
 f75ctl demo                                   # step through all 19 effects
-f75ctl keycolors esc=ff0000 w=00ff00 --default 202020
+f75ctl keycolors esc=ff0000 w=00ff00 --default 202020   # until the next theme change
 
 # keys
 f75ctl remap capslock=esc f1=a,b,c f2=ctrl+c  # remaps and macros, one layer per command
@@ -103,7 +108,8 @@ f75ctl reset-keyboard --yes                   # clear the remaps (factory-reset:
 
 | Feature | USB cable | 2.4 GHz dongle |
 |---|---|---|
-| Theme colour, effects, brightness | yes | yes |
+| Looks, effects, brightness | yes | yes |
+| Animated change from one look to the next | yes | no |
 | Per-key colours | yes | yes |
 | Remaps and macros, base layer | yes | yes |
 | Fn layer | yes | no |
@@ -112,7 +118,7 @@ f75ctl reset-keyboard --yes                   # clear the remaps (factory-reset:
 | Sleep and debounce (`settings`) | yes | yes |
 | Battery level, `reset-keyboard`, `factory-reset` | no | yes |
 
-Changes made with the keyboard's own Fn keys (colour, effect, speed) don't show in the widget, and the next theme change replaces them: the keyboard doesn't report them. A brightness set with the Fn keys is read back over the cable while the keys show a static colour.
+Changes made with the keyboard's own Fn keys (colour, effect, speed) don't show in the widget, and the next theme change replaces them: the keyboard doesn't report them. A brightness set with the Fn keys is read back over the cable while the keys are still.
 
 ## Troubleshooting
 
@@ -132,15 +138,15 @@ Theme changes and logins run an Omarchy hook; plugging in the cable or the dongl
 | Path | Installs to | Purpose |
 |---|---|---|
 | `aula_f75/` | `~/.local/share/aula-f75` | The protocol library (Python standard library only) |
-| `theme/` | `~/.local/share/aula-f75` | `f75ctl theme`: reads the theme and sets the keyboard |
+| `theme/` | `~/.local/share/aula-f75` | `f75ctl theme`: the looks, the theme's colours, and setting the keyboard |
 | `bin/f75ctl` | `~/.local/bin` | The command line |
 | `bin/f75ctl-theme-queue` | `~/.local/bin` | Debounced dispatch, so switching themes never waits on the keyboard |
 | `hooks/aula-f75.sh` | `~/.config/omarchy/hooks/{theme-set.d,post-boot.d}` | Runs the queue on a theme change and at login |
 | `system/` | `/etc/udev/rules.d`, `/etc/systemd/system` | Access to the keyboard, and an apply on plug and unplug |
 | `config.example.toml` | `~/.config/omarchy/aula-f75/config.toml` | Settings; never overwritten |
-| `manifest.json`, `AulaF75.qml`, `bin/aula-f75` | `~/.config/omarchy/plugins/beyond.aula-f75` | The bar widget |
+| `manifest.json`, `AulaF75.qml`, `ui/`, `bin/aula-f75` | `~/.config/omarchy/plugins/beyond.aula-f75` | The bar widget |
 
-**Resources:** nothing runs in everyday use. A theme change, login or plug-in costs about 0.05 s of CPU and is done in about 0.6 s. The music visualiser with cava uses about 4 % of one CPU core while it plays.
+**Resources:** nothing runs in everyday use. A theme change, login or plug-in costs about 0.1 s of CPU and is done in about 1.5 s with the animation, 0.6 s without. The music visualiser with cava uses about 4 % of one CPU core while it plays.
 
 **Security:**
 - The udev rule opens only the keyboard's command and LCD interfaces, to the `aula` group and the logged-in user. The dongle must also report its product name, because its USB id belongs to Apple.
@@ -148,10 +154,12 @@ Theme changes and logins run an Omarchy hook; plugging in the cable or the dongl
 - The keyboard lock and state live in a private folder in your home.
 - Anyone in the `aula` group can send commands to the keyboard, so keep the group to yourself.
 
-**Tests:** `python3 -m unittest discover tests` covers the packet builders against bytes verified on the keyboard, the colour choice and calibration, the controller and the widget's helper. `f75ctl theme apply --verify` checks the keys on the hardware.
+**Tests:** `python3 -m unittest discover tests` covers the packet builders against bytes verified on the keyboard, the looks, the colour choice and calibration, the controller, the widget's helper, and the panel by clicking through it off screen. `dev/render` draws the panel to a picture without a running shell. `f75ctl theme apply --verify` checks the keys on the hardware.
 
 <details>
 <summary>Upgrading from older versions</summary>
+
+**From version 2:** run `./install.sh` again. A colour you kept with **Keep when the theme changes** becomes your look; the effect, speed and brightness stay.
 
 **From the `omarchy-keyboard-accent` names** (before 2026-10-24): run `./install.sh` again. It moves your config and state to `~/.config/omarchy/aula-f75` and `~/.local/state/omarchy/aula-f75`, keeps the widget in its place in the bar under its new id `beyond.aula-f75`, and removes the old commands, hooks, plugin and service. `omarchy-keyboard-accent ...` is now `f75ctl theme ...`; keybindings that call `omarchy-shell beyond.keyboard-accent ...` need the new id.
 

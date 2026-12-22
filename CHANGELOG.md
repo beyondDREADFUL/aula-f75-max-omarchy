@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-22 (3.0.0: looks)
+- **A colour for every key.** Twelve looks come with it: six made of the theme's colours, which
+  change with the theme, and six that are the same on every theme. Paint keys, groups or the whole
+  keyboard, or fade between colours, and save the result under a name.
+- The panel is new: the keyboard drawn as it is lit, a gallery of looks, and Motion and Music
+  beside it. It can be used from the keyboard, and shows a choice before the keys have changed.
+- **A look stays until you choose another**, which replaces "Keep when the theme changes". A colour
+  you kept becomes your look; one that wasn't kept used to last until the next theme change.
+- An effect shows a look's main colour, and Still brings the look back.
+- Changes over the cable go from each key's old colour to its new one.
+- New commands: `f75ctl theme look`, `looks`, `save-look`, `rename-look`, `delete-look` and
+  `set-speed`; new key bindings `look`, `nextLook`, `previousLook`, `open` and `close`.
+- The widget's helper is one Python process instead of a shell script with several, and answers in
+  about 0.05 s. It no longer needs `jq`.
+
 ## 2026-12-22 (widget on Omarchy 4.5 and later)
 - With several monitors, or after `f75ctl` in a terminal, every copy of the widget shows the
   keyboard's current colour, brightness and effect.
