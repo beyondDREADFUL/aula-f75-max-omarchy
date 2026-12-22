@@ -290,7 +290,18 @@ Panel {
     root.setColour(hex)
   }
 
+  // While the visualiser holds the keyboard a command would wait 15 s for it and hold up the
+  // ones behind it, "music stop" included. The panel locks these controls; the icon's wheel and
+  // right-click and the key bindings come through here.
+  function musicBlocks() {
+    if (!root.musicOn) return false
+    root.failed = true
+    root.message = "Music is driving the keys"
+    return true
+  }
+
   function resetToTheme() {
+    if (root.musicBlocks()) return
     root.rainbow = false
     root.previewHex = ""
     root.act(["reset"], "colour", "Returning to the theme colour…", "Back on the theme colour")
@@ -307,6 +318,7 @@ Panel {
   }
 
   function setBrightness(level) {
+    if (root.musicBlocks()) return
     level = Math.max(1, Math.min(5, level))
     root.brightness = level
     root.act(["brightness", String(level)], "brightness", "Brightness " + level + "…",
@@ -409,6 +421,33 @@ Panel {
     onFileChanged: reload()
   }
 
+  // state.json is rewritten after every change to the keyboard, whoever made it: the widget on
+  // another monitor, f75ctl in a terminal, or the theme hook. Read it back so all copies agree.
+  property bool stateFileSeen: false
+
+  FileView {
+    path: Quickshell.env("HOME") + "/.local/state/omarchy/aula-f75/state.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: {
+      if (root.stateFileSeen) stateTimer.restart()
+      root.stateFileSeen = true
+    }
+    onLoadFailed: root.stateFileSeen = true
+    onFileChanged: reload()
+  }
+
+  // Waits out this widget's own commands: a status read between two of them would briefly
+  // show the older value.
+  Timer {
+    id: stateTimer
+    interval: 300
+    onTriggered: {
+      if (helperProcess.current || root.queue.length > 0) stateTimer.restart()
+      else root.refresh()
+    }
+  }
+
   // The theme change moves the keyboard colour. The hook applies it a moment later,
   // so wait for that before reading state back.
   Connections {
@@ -428,6 +467,8 @@ Panel {
     }
   }
 
+  // Every monitor's bar builds a copy of this widget: the first answers, and the next takes over
+  // when it goes. Omarchy 4.5 has ShellIpc for this, but 4.0 doesn't, and the widget must load there.
   IpcHandler {
     target: root.moduleName
 
@@ -534,10 +575,10 @@ Panel {
         height: Math.min(column.height, Style.space(240)) + 2 * padding
 
         background: Rectangle {
-          color: Qt.rgba(0, 0, 0, 0.92)
+          color: Commons.Color.popups.background
           radius: Style.cornerRadius
           border.width: Style.space(1)
-          border.color: root.fg
+          border.color: Commons.Color.popups.border
         }
 
         contentItem: Flickable {
@@ -704,7 +745,7 @@ Panel {
   }
   readonly property string heroDetail: !root.connected ? ""
     : root.musicOn ? root.displayName(root.musicBars) : root.displayName(root.effect)
-  readonly property string heroMeta: !root.connected ? "Plug in the cable or the 2.4G dongle"
+  readonly property string heroMeta: !root.connected ? "Plug in cable or dongle"
     : root.musicOn ? "Bars over " + root.displayName(root.musicBackground).toLowerCase()
     : root.sameColour ? (root.pinned ? "Kept · matches the theme" : "Matches the theme")
     : (root.pinned ? "Kept · theme " : "Theme ") + root.themeHex
@@ -1101,6 +1142,7 @@ Panel {
         Text {
           width: parent.width
           height: lineMetrics.height
+          textFormat: Text.PlainText
           text: root.statusShown ? root.message : " "
           maximumLineCount: 1
           elide: Text.ElideRight

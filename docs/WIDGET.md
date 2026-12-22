@@ -6,7 +6,7 @@ Omarchy bar widget for the AULA F75 Max, built on `f75ctl theme` and
 - The bar shows a fixed keyboard icon in the bar's own colour, like the other icons. Left-click opens the panel,
   right-click returns the keyboard to the theme colour, and the scroll wheel changes
   the brightness one step per notch. The tooltip shows the colour, effect, brightness,
-  connection and whether music is on.
+  connection and whether music is on. While music plays, right-click and the wheel do nothing.
 - The icon dims when no keyboard is connected. With **Hide when disconnected**
   (Setup › Plugins, `hideWhenDisconnected`) it leaves the bar instead.
 - **Every choice applies at once**, except the hex field, which waits for Apply.
@@ -59,7 +59,9 @@ No polling while the panel is closed. The widget refreshes when it loads, when t
 panel opens, after each action, and a moment after the shell's theme accent changes
 (long enough for the keyboard hook to finish). Plugging in or pulling out the cable or
 dongle makes udev run `f75ctl theme apply`, which writes the connected transports to
-`~/.local/state/omarchy/aula-f75/devices`; the widget watches that file. The battery is
+`~/.local/state/omarchy/aula-f75/devices`; the widget watches that file. It also watches `state.json` there, which every change to the
+keyboard rewrites, so the copies on other monitors and changes made with `f75ctl` show too.
+The battery is
 read only when the panel opens over 2.4G.
 
 The widget shows what was last sent, not changes made with the keyboard's own Fn keys
