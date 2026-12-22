@@ -49,8 +49,8 @@ themselves rather than to your sound. With reduced motion on, previews are still
 
 The firmware's own effects, their speed, and its rainbow. An effect can show only one colour, so
 the keys take the look's main colour; **Still** brings the look back. For still looks over the
-cable, "Going from one look to the next" picks how the keys change: like the look (a fade that runs
-down comes in from the top, one that runs out comes from the middle), a fade, a burst, or at once. Small edits are never animated, because the animation begins with a short dark moment
+cable, "Going from one look to the next" picks how the keys change: Sweep (the way the new look runs:
+Sunset from the top, Candy from the middle), Fade, Burst, or At once. Small edits are never animated, because the animation begins with a short dark moment
 ([HANDBOOK.md](HANDBOOK.md) §4.4).
 
 ## Music

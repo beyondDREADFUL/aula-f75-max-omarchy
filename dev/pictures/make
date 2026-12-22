@@ -1,0 +1,33 @@
+#!/bin/bash
+# Draws the README's pictures into docs/. The keyboard and your own settings are not touched.
+# Needs node, and a python with numpy and pillow (PYTHON=...).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd); python=${PYTHON:-python3}
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir "$work/status"
+for theme in tokyo-night gruvbox catppuccin retro-82 everforest hackerman; do      # as on a new install
+    home=$work/$theme state=$work/$theme/.local/state/omarchy
+    mkdir -p "$state/current" "$state/aula-f75" "$home/.config/omarchy/aula-f75"
+    ln -s "/usr/share/omarchy/themes/$theme" "$state/current/theme"
+    echo "$theme" >"$state/current/theme.name"
+    echo wired >"$state/aula-f75/devices"
+    cp "$repo/config.example.toml" "$home/.config/omarchy/aula-f75/config.toml"
+    HOME=$home "$repo/bin/aula-f75" status >"$work/status/$theme.json"
+done
+node "$here/frames.mjs" "$work/status" >"$work/frames.json"
+panel() {       # NAME CHANGES-TO-THE-STATUS [--set ...]
+    jq "$2" "$work/status/tokyo-night.json" >"$work/$1.json"
+    "$repo/dev/render" "$repo/ui/LooksPanel.qml" "$work/panel-$1.png" --theme tokyo-night --width 640 \
+        --set "status=@$work/$1.json" "${@:3}"
+}
+panel looks '(.looks[] | select(.id == "layers")) as $l
+    | . + {look: $l.look, lookId: $l.id, lookName: $l.name, keys: $l.keys, brightness: 4}' &
+panel edit '. + {lookId: "", lookName: "", followsTheme: false, main: "#2050FF", look: {kind: "zones",
+    zones: {letters: "#2050FF", numbers: "#9030FF", function: "#9030FF", modifiers: "#9030FF",
+            navigation: "#FF2D95", accents: "#FF2D95"},
+    keys: {w: "#00D8FF", a: "#00D8FF", s: "#00D8FF", d: "#00D8FF", esc: "#FFC800", enter: "#FFC800"}}}' \
+    --set editing=true --set 'brush="#00D8FF"' &
+wait
+for picture in hero motions themes panel; do "$python" "$here/draw.py" "$work/frames.json" "$work" "$picture" & done
+wait
+cp "$work"/{hero,motions,themes,panel}.webp "$repo/docs/"
