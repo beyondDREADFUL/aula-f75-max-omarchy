@@ -38,10 +38,9 @@ CHUNK_DELAY = 0.15     # the vendor app sends one LCD chunk about every 160 ms
 TABLE_DELAY = 0.025    # between LED-table pages
 FAST_DELAY = 0.004     # an effect sent at this pacing fits between two live frames (seen:
                        # no flash); the keyboard accepts it, though 04 f0 may not ack yet
-TRIES = 3              # whole transactions (one retry was sometimes not enough: seen)
 RETRY_DELAY = 0.5      # before repeating a rejected transaction
-BEGIN_TRIES = 7        # a half-sent transaction makes the keyboard reject every begin packet
-                       # for about 2.2 s (measured); this waits up to 3 s
+RETRY_TIME = 6.0       # no new try after this long. A half-sent transaction makes the keyboard
+                       # reject everything for about 2.2 s; the slowest recovery took 3.5 s
 MAX_LOST_FRAMES = 40   # live frames lost in a row before giving up (2 s at 20 fps)
 # a packet the keyboard stalled or didn't answer; unplugging gives ENODEV or EIO instead
 TRANSIENT = (errno.EPIPE, errno.ETIMEDOUT)
@@ -159,23 +158,14 @@ class Wired(Keyboard):
 
     @staticmethod
     def _retry(transaction):
-        # the keyboard occasionally rejects a transaction, e.g. right after a large write or
-        # one of its own Fn keys
-        for attempt in range(TRIES):
+        # the keyboard occasionally rejects a transaction, e.g. right after a large write, one
+        # of its own Fn keys or a transaction that was cut off
+        deadline = time.monotonic() + RETRY_TIME
+        while True:
             try:
                 return transaction()
             except Rejected:
-                if attempt == TRIES - 1:
-                    raise
-                time.sleep(RETRY_DELAY)
-
-    def _begin(self, begin: int = 0x18) -> None:
-        for attempt in range(BEGIN_TRIES):
-            try:
-                self._send([0x04, begin])
-                return
-            except Rejected:
-                if attempt == BEGIN_TRIES - 1:
+                if time.monotonic() + RETRY_DELAY >= deadline:
                     raise
                 time.sleep(RETRY_DELAY)
 
@@ -191,7 +181,7 @@ class Wired(Keyboard):
     def transaction(self, cmd: int, data: bytes = b"", apply: bool = True, begin: int = 0x18):
         def once():
             n = (len(data) + 63) // 64
-            self._begin(begin)
+            self._send([0x04, begin])
             self._send([0x04, cmd, 0, 0, 0, 0, 0, 0, n])
             for i in range(n):
                 self._send(data[i * 64:(i + 1) * 64], check=False)
@@ -236,7 +226,7 @@ class Wired(Keyboard):
         data[62:64] = block[14:16]
 
         def once():
-            self._begin()
+            self._send([0x04, 0x18])
             self._send([0x04, 0x17, 0x01, 0, 0, 0, 0, 0, 1])
             time.sleep(PACKET_DELAY)
             self._io(self.dev.set_feature, bytes(data))
@@ -253,7 +243,7 @@ class Wired(Keyboard):
         path = hidraw.find(*WIRED, SCREEN_IFACE)
         if not path:
             raise NotFound(f"screen interface {SCREEN_IFACE} not found")
-        self._begin()
+        self._retry(lambda: self._send([0x04, 0x18]))
         self._send([0x04, 0x72, frames, 0, 0, 0, 0, 0, chunks & 0xFF, chunks >> 8])
         screen = hidraw.Device(path)
         try:
@@ -284,6 +274,8 @@ class Wired(Keyboard):
                 if n in (0, len(pkts) - 1):
                     self.dev.get_feature()
             except OSError as exc:
+                if exc.errno == errno.ETIMEDOUT:     # 5 s a packet: don't go on to the next
+                    raise Rejected(f"keyboard did not answer ({exc.strerror})") from exc
                 if exc.errno != errno.EPIPE:
                     raise
                 lost = exc           # still send the rest: the keyboard waits for it
@@ -296,7 +288,7 @@ class Wired(Keyboard):
         """The live LED table as [(slot, r, g, b)], first `pages` 64-byte pages (16 slots
         each)."""
         def once():
-            self._begin()
+            self._send([0x04, 0x18])
             self._send([0x04, 0xF5, 0, 0, 0, 0, 0, 0, pages])
             raw = bytearray()
             for _ in range(pages):

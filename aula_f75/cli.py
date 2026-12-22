@@ -120,7 +120,7 @@ def cmd_music(kb, a):
         print(f"music: {what}", flush=True)
     try:
         fps, stopped_by = music.run(kb, opts, on_start=on_start, reload=reload)
-    except (music.MusicError, OSError):
+    except (music.MusicError, Rejected, OSError):
         kb.close()
         if started:
             _after_music(a)     # e.g. cava died: a theme change may have been deferred

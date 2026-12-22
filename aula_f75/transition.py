@@ -46,8 +46,8 @@ def run(kb, old, new, effect: Effect, style: str = "wave", seconds: float = 1.0)
         kb.light(effect)
         return
     level = effect.brightness
-    kb.frame({s: calibrate(old, level) for s in POS})
     try:
+        kb.frame({s: calibrate(old, level) for s in POS})
         kb.light(effect, fast=True)
     except Rejected:
         kb.light(effect)            # with its retries; the colour matters, not the animation

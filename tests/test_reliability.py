@@ -47,8 +47,12 @@ def wired(dev):
 
 class NoSleep(unittest.TestCase):
     def setUp(self):
-        for target in ("aula_f75.device.time.sleep",):
-            p = mock.patch(target)
+        self.now = 0.0
+
+        def sleep(seconds):
+            self.now += seconds
+        for name, fake in (("sleep", sleep), ("monotonic", lambda: self.now)):
+            p = mock.patch.object(device.time, name, fake)
             p.start()
             self.addCleanup(p.stop)
 
@@ -71,6 +75,29 @@ class LostPackets(NoSleep):
         dev = FlakyDevice({3: errno.EPIPE, **dict.fromkeys(range(4, 9), "nak")})
         wired(dev).light(lighting.Effect("static", RED))
         self.assertEqual(dev.sent[-1][:2], b"\x04\xf0")
+
+    def test_a_keyboard_that_never_recovers_is_given_up_in_time(self):
+        # other applies wait 15 s for the lock, and systemd stops the service after 60 s
+        kb = wired(FlakyDevice(always="nak"))
+        with self.assertRaises(Rejected):
+            kb.light(lighting.Effect("static", RED))
+        self.assertLess(self.now, 7)
+        dev = FlakyDevice()
+
+        def stalled(payload, size=64):
+            self.now += 5              # the kernel's USB control timeout
+            raise OSError(errno.ETIMEDOUT, "injected")
+        dev.set_feature = stalled
+        start = self.now
+        with self.assertRaises(Rejected):
+            wired(dev).light(lighting.Effect("static", RED))
+        self.assertLess(self.now - start, 12)
+
+    def test_a_stalled_first_frame_still_sets_the_colour(self):
+        dev = FlakyDevice({3: errno.ETIMEDOUT})
+        effect = lighting.Effect("static", BLUE)
+        transition.run(wired(dev), RED, BLUE, effect, "wave", 0.1)
+        self.assertIn(effect.payload(), [p[:16] for p in dev.sent])
 
     def test_an_unplugged_keyboard_is_not_retried(self):
         dev = FlakyDevice(always=errno.ENODEV)

@@ -109,7 +109,7 @@ never flagged. The keyboard sometimes rejects a transaction right after a large 
 retry after 0.5 s is then enough. A transaction that stops half way (a lost data packet, a
 killed program) is worse: the keyboard takes the next packet as the missing data (`04 18`
 answered `00 00`) and then answers every `04 18` with `00 ff` for about 2.2 s (**read**,
-2026-12-22), so `04 18` is repeated for up to 3 s. A packet that fails with `EPIPE` or
+2026-12-22), so a rejected transaction is repeated for up to 6 s. A packet that fails with `EPIPE` or
 `ETIMEDOUT` counts as rejected.
 
 After a settings write (`17`) the reply to `04 02` is `04 02 00 01 SS NN`: `SS` is the 8-bit

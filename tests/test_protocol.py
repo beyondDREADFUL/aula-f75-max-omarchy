@@ -5,7 +5,7 @@ import unittest
 import unittest.mock
 
 from aula_f75 import keymap, lcd, lighting
-from aula_f75.device import TRIES, Dongle, Rejected, Unsupported, Wired, settings_block
+from aula_f75.device import Dongle, Rejected, Unsupported, Wired, settings_block
 from aula_f75.layout import KEY_SLOTS, KEYS, POS
 
 
@@ -229,9 +229,11 @@ class Settings(unittest.TestCase):
 
     def test_cable_rejects_a_wrong_sum(self):
         kb = fake(Wired, SettingsDev(bad_sum=1))
-        with unittest.mock.patch("time.sleep"), self.assertRaises(Rejected):
+        with unittest.mock.patch("time.sleep"), \
+                unittest.mock.patch("time.monotonic", side_effect=range(99)), \
+                self.assertRaises(Rejected):
             kb.settings(0, 1)
-        self.assertEqual(kb.dev.features.count("04 18"), TRIES)
+        self.assertGreater(kb.dev.features.count("04 18"), 1)      # retried
 
     def test_dongle_message(self):
         kb = fake(Dongle)
