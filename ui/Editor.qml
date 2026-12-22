@@ -35,7 +35,7 @@ Column {
   readonly property bool typing: nameField.activeFocus || hexField.activeFocus
   function focusName() { nameField.forceActiveFocus(); nameField.selectAll() }
 
-  spacing: Style.space(16)
+  spacing: Style.space(12)
 
   component Line: Item {
     property alias title: lineTitle.text
@@ -56,7 +56,7 @@ Column {
 
   Column {
     width: parent.width
-    spacing: Style.space(14)
+    spacing: Style.space(11)
     Item {
       width: root.width
       height: Style.space(44)
@@ -261,7 +261,7 @@ Column {
     }
   }
 
-  Item { width: 1; height: Math.max(0, root.height - Style.space(44 + 14 + 28 + 14 + 28 + 66 + 30 + 4 * 16 + 6) - 1) }
+  Item { width: 1; height: Math.max(0, root.height - Style.space(44 + 11 + 28 + 11 + 28 + 66 + 30 + 4 * 12 + 6) - 1) }
 
   PanelSeparator { foreground: Commons.Color.popups.text }
 

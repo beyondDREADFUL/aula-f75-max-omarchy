@@ -70,13 +70,18 @@ done
 cfg="$HOME/.config/omarchy/aula-f75/config.toml"
 [ -e "$cfg" ] || run install -Dm644 "$here/config.example.toml" "$cfg"
 plug="$HOME/.config/omarchy/plugins/beyond.aula-f75"
+changed=false       # whether a running shell has an older widget
 if [ "$(cd "$plug" 2>/dev/null && pwd -P)" != "$(cd "$here" && pwd -P)" ]; then
+    for part in AulaF75.qml manifest.json ui; do
+        diff -rq "$here/$part" "$plug/$part" >/dev/null 2>&1 || changed=true
+    done
     run mkdir -p "$plug/bin"
     run rm -rf "$plug/ui"           # as a whole, so removed files don't linger
     run cp -r "$here/ui" "$plug/"
     run cp "$here/bin/aula-f75" "$plug/bin/"
-    # last: a running shell may load the widget again as soon as these change
     run cp "$here/AulaF75.qml" "$here/manifest.json" "$plug/"
+else
+    changed=true    # the plugin folder is this repository: it can't be told
 fi
 run chmod +x "$plug/bin/aula-f75"
 # state and the keyboard lock; the service may write only here, so it must exist
@@ -100,8 +105,8 @@ root udevadm control --reload
 root udevadm trigger --subsystem-match=hidraw --action=change
 
 # ---- bar widget ----
-# Enable it once, which takes a shell restart to show. After that the running shell only has to
-# load the new files; one that can't is restarted.
+# Enable it once. A new widget, or a new version of it, shows after a shell restart: the shell's
+# own reloadPlugins goes on using the files it has already read.
 if command -v omarchy >/dev/null && command -v jq >/dev/null; then
     enabled=$(omarchy plugin list --json 2>/dev/null \
         | jq -r '.[] | select(.id == "beyond.aula-f75") | .enabled' || true)
@@ -120,7 +125,7 @@ if command -v omarchy >/dev/null && command -v jq >/dev/null; then
         else
             echo "Bar widget not enabled; do it from the desktop: omarchy plugin enable beyond.aula-f75"
         fi
-    elif ! run omarchy-shell shell reloadPlugins; then
+    elif $changed; then
         run omarchy restart shell || true
     fi
 else

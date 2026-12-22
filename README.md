@@ -28,7 +28,7 @@ cd aula-f75-max-omarchy
 ./install.sh
 ```
 
-`install.sh` asks for sudo once, to add a udev rule, a systemd one-shot unit and an `aula` group. The first time, it also enables the bar widget and restarts the shell, if `omarchy` and `jq` are installed; later it only reloads the widget. `./install.sh --dry-run` prints every command without running any of them.
+`install.sh` asks for sudo once, to add a udev rule, a systemd one-shot unit and an `aula` group. The first time, it also enables the bar widget and restarts the shell, if `omarchy` and `jq` are installed; later only when the widget has changed. `./install.sh --dry-run` prints every command without running any of them.
 
 Log out and back in once so the `aula` group applies. The keyboard then follows your theme. To apply it right away:
 

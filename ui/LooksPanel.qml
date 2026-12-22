@@ -328,11 +328,11 @@ Item {
   Column {
     id: page
     width: parent.width
-    spacing: Style.space(12)
+    spacing: Style.space(9)
 
     Item {
       width: parent.width
-      height: Style.space(38)
+      height: Style.space(34)
 
       Column {
         anchors.left: parent.left
@@ -508,7 +508,7 @@ Item {
 
     Item {
       width: parent.width
-      height: Style.space(298)
+      height: Style.space(274)
       enabled: root.connected
       opacity: enabled ? 1 : 0.45
 

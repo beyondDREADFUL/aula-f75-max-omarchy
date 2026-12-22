@@ -74,7 +74,7 @@ Flickable {
     x: root.edge
     y: root.edge
     width: root.inner
-    spacing: Style.space(13)
+    spacing: Style.space(9)
 
     Repeater {
       model: root.sections

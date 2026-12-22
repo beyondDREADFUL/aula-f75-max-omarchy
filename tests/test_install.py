@@ -24,8 +24,7 @@ case "$1 $2" in
 "restart shell") touch "$HOME/restarted" ;;
 "plugin remove") mv "$P/$3" "$P/.$3.bak.1" ;;
 esac''',
-    "omarchy-shell": '[ "$2" = rescanPlugins ] && touch "$HOME/scanned"; '
-                     '[ "$2" = reloadPlugins ] && { [ -z "${OLD:-}" ] || exit 1; touch "$HOME/reloaded"; }; exit 0',
+    "omarchy-shell": '[ "$2" = rescanPlugins ] && touch "$HOME/scanned"; exit 0',
 }
 
 
@@ -60,13 +59,17 @@ class Scripts(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertTrue((self.home / "enabled").exists())
 
-    def test_an_upgrade_loads_the_new_widget(self):
+    def test_a_new_version_restarts_the_shell_and_the_same_one_does_not(self):
         (self.home / "scanned").touch()
-        self.assertEqual(self.run_script("install.sh", ENABLED="true").returncode, 0)
-        self.assertTrue((self.home / "reloaded").exists())
-        self.assertFalse((self.home / "restarted").exists())
-        self.run_script("install.sh", ENABLED="true", OLD="1")          # a shell without reload
-        self.assertTrue((self.home / "restarted").exists())
+        restarted = self.home / "restarted"
+        self.run_script("install.sh", ENABLED="true")
+        self.assertTrue(restarted.exists())
+        restarted.unlink()
+        self.run_script("install.sh", ENABLED="true")
+        self.assertFalse(restarted.exists())
+        (self.omarchy / "plugins" / ID / "ui/Mini.qml").write_text("// older")
+        self.run_script("install.sh", ENABLED="true")
+        self.assertTrue(restarted.exists())
 
     def test_the_installed_widget_is_complete_and_current(self):
         plugin = self.omarchy / "plugins" / ID

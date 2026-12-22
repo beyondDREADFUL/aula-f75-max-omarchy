@@ -38,6 +38,8 @@ else dir=$shell/themes/$theme; fi
 [[ -d $dir ]] || { echo "no theme $theme" >&2; exit 2; }
 ln -s "$dir" "$work/home/.local/state/omarchy/current/theme"
 cp "$HOME/.config/omarchy/shell.json" "$work/home/.config/omarchy/" 2>/dev/null
+# the font size and the like, which every length follows
+[[ -f $HOME/.config/omarchy/shell.toml ]] && cp "$HOME/.config/omarchy/shell.toml" "$work/home/.config/omarchy/"
 [[ -d $HOME/.config/fontconfig ]] && ln -s "$HOME/.config/fontconfig" "$work/home/.config/fontconfig"
 [[ -d $HOME/.local/share/fonts ]] && { mkdir -p "$work/home/.local/share"; ln -s "$HOME/.local/share/fonts" "$work/home/.local/share/fonts"; }
 cat >"$work/config/shell.qml" <<EOF
