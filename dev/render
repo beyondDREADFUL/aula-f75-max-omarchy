@@ -6,7 +6,7 @@
 #              [--set property=@FILE.json]... [--wait MS]
 #
 # The item gets --width (default: its implicitWidth) and is drawn at its implicitHeight on the
-# theme's popup background. QML warnings and errors about the plugin's files are printed.
+# theme's popup background, after --wait or once it says "finished". QML warnings and errors about the plugin's files are printed.
 set -uo pipefail
 file=$(realpath "$1"); out=$(realpath -m "$2"); shift 2
 theme="" width=0 scale=2 wait=700 sets="{}"
@@ -75,11 +75,12 @@ ShellRoot {
   }
   Timer {
     id: shot
-    interval: $wait
-    onTriggered: frame.grabToImage(function(r) {
+    property int left: $wait
+    interval: 100; repeat: true
+    onTriggered: if ((left -= interval) <= 0 || root.item.finished === true) { stop(); frame.grabToImage(function(r) {
       r.saveToFile($(jq -Rn --arg p "$out" '$p'))
       console.log("RENDER_SAVED " + Math.round(frame.width) + "x" + Math.round(frame.height)); Qt.quit()
-    }, Qt.size(frame.width * $scale, frame.height * $scale))
+    }, Qt.size(frame.width * $scale, frame.height * $scale)) }
   }
 }
 EOF

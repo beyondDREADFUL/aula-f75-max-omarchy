@@ -11,6 +11,7 @@ Item {
   implicitWidth: 640; implicitHeight: panel.implicitHeight + log.implicitHeight + 10
   property var sent: []
   property var out: []
+  property bool finished: false
   property var fixtures: ({})
   LooksPanel { id: panel; width: 640; height: implicitHeight; status: Looks.copy(t.fixtures.zones); onRun: function(a) { t.sent = t.sent.concat([a]) } }
   Text { id: log; y: panel.height + 10; color: "white"; font.pixelSize: 9; width: 640; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText }
@@ -147,6 +148,7 @@ Item {
       log.text = out.join("\n")
       out.forEach(function(line) { console.log("PANEL_TEST " + line) })
       console.log("PANEL_TEST done")
+      finished = true
     }
   }
 }
