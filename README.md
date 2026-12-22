@@ -37,7 +37,7 @@ f75ctl theme apply
 
 **Updating:** `git pull` and run `./install.sh` again. Your config and state are kept.
 
-**Uninstalling:** `./uninstall.sh` removes everything except your config and saved state; `--purge` removes those too, and `--dry-run` shows what it would do. The `aula` group stays (`sudo groupdel aula` removes it). Run `omarchy restart shell` afterwards to drop the widget.
+**Uninstalling:** `./uninstall.sh` removes everything except your config, saved state and the backup Omarchy makes of the widget; `--purge` removes those too, and `--dry-run` shows what it would do. The `aula` group stays (`sudo groupdel aula` removes it). Run `omarchy restart shell` afterwards to drop the widget.
 
 ## The widget
 

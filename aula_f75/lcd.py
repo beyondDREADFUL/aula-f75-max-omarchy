@@ -19,12 +19,16 @@ def image_blob(path: str) -> tuple[bytes, int]:
     """Load a GIF/PNG/JPG (needs pillow) -> (upload blob, frame count). The blob is a
     256-byte header [frames, delay per frame in 2 ms units, ff pad] plus 128x128 RGB565
     little-endian frames, padded with ff to whole 4096-byte chunks."""
-    from PIL import Image, ImageOps, ImageSequence
+    try:
+        from PIL import Image, ImageOps, ImageSequence
+    except ImportError as exc:
+        raise ValueError("LCD images need pillow: sudo pacman -S python-pillow") from exc
     frames, delays = [], []
     for f in ImageSequence.Iterator(Image.open(path)):
         frames.append(ImageOps.fit(f.convert("RGB"), (SIZE, SIZE)))
         # checked: 250 ms frames play at 250 ms, so the longest frame is 510 ms
-        delays.append(max(1, min(255, f.info.get("duration", 100) // 2)))
+        # no delay means 100 ms, as in browsers; an animated PNG gives a float
+        delays.append(max(1, min(255, int((f.info.get("duration") or 100) // 2))))
         if len(frames) == MAX_FRAMES:
             break
     head = bytearray(b"\xff" * 256)

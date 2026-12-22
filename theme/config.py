@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -59,6 +60,13 @@ def log(message: str) -> None:
         print(line, end="", file=sys.stderr)
 
 
+def _number(value) -> float:
+    number = float(value)
+    if math.isnan(number):          # it would slip through min() and max()
+        raise ValueError("nan is not a number")
+    return number
+
+
 def load_config(path: Path | None = None) -> dict:
     """The config with defaults filled in. Errors are logged, never raised: a bad config
     must not break a theme switch. Keys from v1 that no longer apply are ignored."""
@@ -69,12 +77,16 @@ def load_config(path: Path | None = None) -> dict:
     except Exception as exc:  # noqa: BLE001
         log(f"config parse error: {exc}")
         return config
+    for name in ("color", "device", "lighting", "lcd"):
+        if not isinstance(data.get(name, {}), dict):
+            log(f"config: {name} must be a [{name}] section; ignored")
+            del data[name]
     color, device = data.get("color", {}), data.get("device", {})
     lighting, lcd = data.get("lighting", {}), data.get("lcd", {})
     try:
         for k in ("saturation_floor", "saturation_gain", "max_lightness", "min_lightness"):
             if k in color:
-                config[k] = min(max(float(color[k]), 0.0), 1.0)
+                config[k] = min(max(_number(color[k]), 0.0), 1.0)
         config["min_lightness"] = min(config["min_lightness"], config["max_lightness"])
         if "mode" in color:
             config["color_mode"] = str(color["mode"])
@@ -95,12 +107,12 @@ def load_config(path: Path | None = None) -> dict:
             style = str(lighting["transition"]).strip().lower()
             config["transition"] = style if style in STYLES else "wave"
         if "transition_time" in lighting:
-            config["transition_time"] = min(max(float(lighting["transition_time"]), 0.2), 5.0)
+            config["transition_time"] = min(max(_number(lighting["transition_time"]), 0.2), 5.0)
         if "direction" in lighting:
             config["direction"] = 1 if int(lighting["direction"]) else 0
         if "clock" in lcd:
             config["lcd_clock"] = bool(lcd["clock"])
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:      # Overflow: int(inf)
         log(f"config value error: {exc}; using defaults for the rest")
     overrides = data.get("theme_overrides", {})
     if isinstance(overrides, dict):

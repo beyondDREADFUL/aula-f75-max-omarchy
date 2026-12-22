@@ -11,6 +11,24 @@ from .device import Busy, NotFound, Rejected, Unsupported, Wired, open_keyboard
 from .layout import KEYS, key
 
 
+class _Screen:
+    """Stands in for the LCD's hidraw device in --dry-run."""
+
+    def write(self, payload):
+        print(f"(screen) {len(payload)} bytes")
+
+    def close(self):
+        pass
+
+
+class _DryWired(Wired):
+    def _screen_path(self):
+        return "(dry run)"
+
+    def _open_screen(self, path):
+        return _Screen()
+
+
 class _Printer:
     """Stands in for the hidraw device in --dry-run: prints feature reports."""
     last = prev = b""
@@ -30,7 +48,7 @@ class _Printer:
 
 
 def _dry_keyboard():
-    kb = Wired.__new__(Wired)
+    kb = _DryWired.__new__(_DryWired)
     kb.dev, kb.path, kb._lock_fd = _Printer(), "(dry run)", -1
     return kb
 
@@ -44,9 +62,20 @@ RESETS = {
 
 def rgb(text: str):
     text = text.lstrip("#")
-    if len(text) != 6:
+    if len(text) != 6 or any(c not in "0123456789abcdefABCDEF" for c in text):
         raise argparse.ArgumentTypeError("colour must be RRGGBB")
     return tuple(bytes.fromhex(text))
+
+
+def _number(kind, low, high):
+    """An argparse type: a number from low to high."""
+    def parse(text):
+        value = kind(text)
+        if not low <= value <= high:
+            raise argparse.ArgumentTypeError(f"{text} is not from {low} to {high}")
+        return value
+    parse.__name__ = "number"       # for argparse's own "invalid number value"
+    return parse
 
 
 def _background(text: str) -> str:
@@ -85,6 +114,8 @@ def cmd_keycolors(kb, a):
 
 
 def _write_layer(kb, a, all_macros):
+    if a.fn_layer and kb.transport == "wireless":     # before the macro store is replaced
+        raise Unsupported("the Fn layer is not available over the wireless connection")
     entries, macros = keymap.parse_assignments(a.assign, all_macros)
     if macros:     # the macro store is shared by both layers
         kb.write_macros(keymap.macro_blob(macros, a.delay))
@@ -112,17 +143,35 @@ def cmd_music(kb, a):
                 return
             print(f"music: background #{opts.background}", flush=True)
         reload(opts)
-    fps, stopped_by = music.run(kb, opts, on_start=lambda what: print(f"music: {what}", flush=True),
-                                reload=reload)
+    started = False
+
+    def on_start(what):
+        nonlocal started
+        started = True
+        print(f"music: {what}", flush=True)
+    try:
+        fps, stopped_by = music.run(kb, opts, on_start=on_start, reload=reload)
+    except (music.MusicError, Rejected, OSError):
+        kb.close()
+        if started:
+            _after_music(a)     # e.g. cava died: a theme change may have been deferred
+        raise
     print(f"{fps:.1f} fps", flush=True)
     kb.close()
     if stopped_by == signal.SIGUSR1:
         return          # stopped to restart with other settings: leave the keyboard as is
+    _after_music(a)
+
+
+def _after_music(a):
+    if a.dry_run:
+        return          # the two ways below open the real keyboard
     if a.after == "theme":
         # hand the keyboard back to the theme accent (also applies a theme change that was
-        # deferred while music held the keyboard)
+        # deferred while music held the keyboard). The LED table still holds the last frame at
+        # full brightness, so the level can't be read from it.
         from theme.controller import main as theme
-        theme(["apply"])
+        theme(["apply", "--stored-brightness"])
     else:
         with open_keyboard() as kb2:
             kb2.light(lighting.Effect(a.after))
@@ -183,7 +232,7 @@ def build_parser():
             ("macro", True, "bind key sequences, e.g. f1=a,b,c (replaces the whole layer)")):
         s = sub.add_parser(name, help=text)
         s.add_argument("assign", nargs="+")
-        s.add_argument("--delay", type=int, default=100, help="ms between macro key events")
+        s.add_argument("--delay", type=_number(int, 0, 65535), default=100, help="ms between macro key events")
         s.add_argument("--fn-layer", action="store_true")
         s.set_defaults(fn=lambda kb, a, m=all_macros: _write_layer(kb, a, m))
 
@@ -201,13 +250,14 @@ def build_parser():
     s = sub.add_parser("music", help="spectrum visualiser from system sound; needs cava and the USB cable (Ctrl+C stops)")
     s.add_argument("--test", action="store_true", help="moving test pattern, no audio needed")
     s.add_argument("--seconds", type=float, help="stop after this many seconds")
-    s.add_argument("--fps", type=float, default=20)
+    s.add_argument("--fps", type=_number(float, 1, 60), default=20)
     s.add_argument("--color", choices=music.BAR_COLORS, default="rainbow", help="bar colours")
     s.add_argument("--amplitude", type=int, default=3, choices=range(1, 6), help="sensitivity")
     s.add_argument("--background", type=_background, default="off",
                    help="off, spectrum-cycle, a colour name, RRGGBB, or theme (the accent "
                         "controller's colour, followed on SIGHUP)")
-    s.add_argument("--background-brightness", type=int, default=100, metavar="PERCENT")
+    s.add_argument("--background-brightness", type=_number(int, 0, 100), default=100,
+                   metavar="PERCENT")
     s.add_argument("--after", choices=["theme", *lighting.MODES], default="theme",
                    help="what to show when done (default: the theme accent)")
     s.set_defaults(fn=cmd_music)
@@ -237,6 +287,10 @@ def main(argv=None) -> int:
         # the Omarchy theme integration has its own commands (theme/controller.py)
         from theme.controller import main as theme
         return theme(argv[1:])
+    if "theme" in argv and set(argv[:argv.index("theme")]) <= {"--dry-run", "--dongle"}:
+        print("f75ctl: --dry-run and --dongle don't go before theme; use `f75ctl theme apply "
+              "--dry-run`, or [device] prefer in the config", file=sys.stderr)
+        return 2
     a = build_parser().parse_args(argv)
     if a.fn is None:
         print(" ".join(KEYS))
@@ -250,7 +304,7 @@ def main(argv=None) -> int:
         with kb:
             a.fn(kb, a)
     except (NotFound, Busy, Rejected, Unsupported, KeyError, ValueError, OSError,
-            music.MusicError) as exc:
+            music.MusicError, argparse.ArgumentTypeError) as exc:
         print(f"f75ctl: {exc}", file=sys.stderr)
         return 1
     return 0
