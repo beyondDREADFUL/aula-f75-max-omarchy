@@ -47,7 +47,7 @@ run rm -f "$HOME"/.config/omarchy/hooks/{theme-set.d,post-boot.d}/keyboard-accen
 # the widget keeps its place in the bar: swap its id in the layout, then drop the old folder
 shell_json="$HOME/.config/omarchy/shell.json"
 if grep -q 'beyond\.keyboard-accent' "$shell_json" 2>/dev/null; then
-    run sed -i 's/beyond\.keyboard-accent/beyond.aula-f75/g' "$shell_json"
+    run sed -i --follow-symlinks 's/beyond\.keyboard-accent/beyond.aula-f75/g' "$shell_json"
     $dry || echo "the bar widget is now beyond.aula-f75, in the same place"
 fi
 old_plug="$HOME/.config/omarchy/plugins/beyond.keyboard-accent"
@@ -102,8 +102,20 @@ if command -v omarchy >/dev/null && command -v jq >/dev/null; then
     enabled=$(omarchy plugin list --json 2>/dev/null \
         | jq -r '.[] | select(.id == "beyond.aula-f75") | .enabled' || true)
     if [ "$enabled" != "true" ]; then
-        run omarchy plugin enable beyond.aula-f75
-        run omarchy restart shell
+        # the running shell can enable only a plugin it has found
+        if $dry; then echo "+ omarchy-shell shell rescanPlugins"; else omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true; fi
+        if ! $dry; then
+            for _ in $(seq 40); do
+                omarchy plugin list --json 2>/dev/null \
+                    | jq -e 'any(.[]; .id == "beyond.aula-f75")' >/dev/null && break
+                sleep 0.05
+            done
+        fi
+        if run omarchy plugin enable beyond.aula-f75; then
+            run omarchy restart shell || true
+        else
+            echo "Bar widget not enabled; do it from the desktop: omarchy plugin enable beyond.aula-f75"
+        fi
     fi
 else
     echo "Bar widget not enabled: install Omarchy's omarchy command and jq, then re-run ./install.sh"

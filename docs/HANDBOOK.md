@@ -462,6 +462,10 @@ group, the udev rule (cable interfaces 2 and 3, dongle interface 3) and the one-
 `uninstall.sh` removes all of it (`--purge` also config and state) and re-runs the udev
 rules so the keyboard loses the `aula` group access at once.
 
+Plugging in starts the unit through `SYSTEMD_WANTS`. systemd ignores that property when a
+device leaves (**seen**: no start in the journal after any unplug), so the `remove` rules run
+`systemctl start` themselves. That apply updates the `devices` file the widget watches.
+
 The systemd unit runs sandboxed: the home directory is read-only except the state
 directory, no new privileges, and only hidraw devices are allowed. It has a 60 s timeout.
 The dongle rule also requires the USB product string `2.4G Dongle`, because `05ac:024f`

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-22 (unplugging and install)
+- Unplugging the cable or the dongle runs an apply, as intended: the widget shows the keyboard
+  as gone, and a dongle that stays gets the theme. systemd ignored the old rule on unplug.
+  Run `./install.sh` again to get the new udev rule.
+- `install.sh` waits until the shell has found the widget before enabling it, and finishes
+  when it can't be enabled.
+- Install and uninstall keep a `shell.json` that is a symlink, and uninstall removes the
+  widget from a bar group it was alone in, without touching ids that start the same.
+- `uninstall.sh --purge` waits for the music to stop, so its state doesn't come back, and a
+  plain uninstall says where Omarchy put the widget's backup.
+
 ## 2026-10-27 (widget design)
 - The panel is redesigned around one status line: a colour chip, what the keys show
   (theme colour, a hex, Rainbow or Music, with a pin mark when kept), the effect, how it
