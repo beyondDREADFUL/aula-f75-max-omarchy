@@ -112,17 +112,33 @@ def cmd_music(kb, a):
                 return
             print(f"music: background #{opts.background}", flush=True)
         reload(opts)
-    fps, stopped_by = music.run(kb, opts, on_start=lambda what: print(f"music: {what}", flush=True),
-                                reload=reload)
+    started = False
+
+    def on_start(what):
+        nonlocal started
+        started = True
+        print(f"music: {what}", flush=True)
+    try:
+        fps, stopped_by = music.run(kb, opts, on_start=on_start, reload=reload)
+    except (music.MusicError, OSError):
+        kb.close()
+        if started:
+            _after_music(a)     # e.g. cava died: a theme change may have been deferred
+        raise
     print(f"{fps:.1f} fps", flush=True)
     kb.close()
     if stopped_by == signal.SIGUSR1:
         return          # stopped to restart with other settings: leave the keyboard as is
+    _after_music(a)
+
+
+def _after_music(a):
     if a.after == "theme":
         # hand the keyboard back to the theme accent (also applies a theme change that was
-        # deferred while music held the keyboard)
+        # deferred while music held the keyboard). The LED table still holds the last frame at
+        # full brightness, so the level can't be read from it.
         from theme.controller import main as theme
-        theme(["apply"])
+        theme(["apply", "--stored-brightness"])
     else:
         with open_keyboard() as kb2:
             kb2.light(lighting.Effect(a.after))

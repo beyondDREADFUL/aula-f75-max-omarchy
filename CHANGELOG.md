@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22 (keyboard reliability)
+- A theme change is no longer lost when the keyboard rejects or drops a packet. A half-sent
+  transaction makes it reject everything for about 2.2 s, longer than the single retry waited;
+  reading the brightness and starting a colour transition weren't retried at all.
+- Music keeps the brightness: with the theme colour behind the bars, stopping it set the keys
+  to full brightness.
+- A dropped packet costs the music one frame instead of ending it, and when music does stop on
+  an error the theme colour comes back.
+- An apply that waited for another one no longer undoes the colour, pin or brightness the
+  other one set.
+- A colour that can't be read (`apply --color nope`) leaves the rainbow on.
+
 ## 2026-10-27 (widget design)
 - The panel is redesigned around one status line: a colour chip, what the keys show
   (theme colour, a hex, Rainbow or Music, with a pin mark when kept), the effect, how it

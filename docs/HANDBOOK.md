@@ -105,8 +105,12 @@ All commands are 64-byte feature reports with report ID 0:
 
 The keyboard echoes each packet as the next feature report. For `04 ..` packets it sets
 byte 3 (after the report ID) to `01` when accepted (**read**). Data packets are echoed but
-never flagged. The keyboard sometimes rejects a transaction right after a large write; one
-retry after 0.5 s has always been enough.
+never flagged. The keyboard sometimes rejects a transaction right after a large write; a
+retry after 0.5 s is then enough. A transaction that stops half way (a lost data packet, a
+killed program) is worse: the keyboard takes the next packet as the missing data (`04 18`
+answered `00 00`) and then answers every `04 18` with `00 ff` for about 2.2 s (**read**,
+2026-12-22), so `04 18` is repeated for up to 3 s. A packet that fails with `EPIPE` or
+`ETIMEDOUT` counts as rejected.
 
 After a settings write (`17`) the reply to `04 02` is `04 02 00 01 SS NN`: `SS` is the 8-bit
 sum of the data packet the keyboard received, `NN` the number of packets (**seen**). The
@@ -247,7 +251,9 @@ neutral (**seen**). **The red gain is a correct white balance**, so:
 Over the cable the apply reads page 0 of the table, takes the colour most key slots show
 (at least 80 % must agree), and finds the level at which the last applied colour is stored
 as that value (within 12). This keeps a level set with the keyboard's own keys
-(**read**: set 3, next apply kept 3). It only reads back after a static colour: an animated
+(**read**: set 3, next apply kept 3). Music leaves its last frame in the table at full
+brightness, so the apply that ends it uses the stored level instead (`--stored-brightness`;
+before, level 2 came back as 5: **read**). It only reads back after a static colour: an animated
 effect dims the keys part of the time, which read as level 1 (**read**). If the keys are not uniform,
 or nothing fits, the stored level is used. The dongle has no read-back; it reuses the
 stored level.
@@ -388,7 +394,8 @@ status is treated as an error. The last chunk's `len` covers only the used bytes
 1. Resolve the colour: `--color` (as written with `--exact`), else a pin, else `fixed`
    mode, else a `[theme_overrides]` entry (as written), else the theme accent through the
    automatic choice (§10.2).
-2. Take the keyboard lock (wait up to 15 s; if busy, log `deferred` and stop).
+2. Take the keyboard lock (wait up to 15 s; if busy, log `deferred` and stop), then read the
+   files and resolve the colour again: another apply may have run in the meantime.
 3. Cable: read page 0 for the brightness (§5.2), then either a transition (§4.4) when both
    the old and the new effect are static and the colour changes, or one effect command;
    then the LCD clock. Dongle: one `05` message with the stored brightness.
@@ -423,7 +430,7 @@ soft white that keeps their hue (warm if none); lightness is held in
 ## 11. Commands
 
 ```bash
-f75ctl theme apply [--color HEX [--exact] [--pin] | --unpin] [--brightness N] [--verify] [--strict] [--dry-run]
+f75ctl theme apply [--color HEX [--exact] [--pin] | --unpin] [--brightness N | --stored-brightness] [--verify] [--strict] [--dry-run]
 f75ctl theme reset                 clear the pin, the rainbow and a picked colour; apply the theme colour
 f75ctl theme unpin | status [--json] [--read-table] | read | set-brightness N
 f75ctl theme choices [--json]      effect, bar and background names (JSON; the widget's lists)

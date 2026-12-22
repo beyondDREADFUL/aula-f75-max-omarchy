@@ -15,6 +15,7 @@ mode never interleave packets (interleaving corrupts transactions).
 """
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
 import stat
@@ -37,6 +38,13 @@ CHUNK_DELAY = 0.15     # the vendor app sends one LCD chunk about every 160 ms
 TABLE_DELAY = 0.025    # between LED-table pages
 FAST_DELAY = 0.004     # an effect sent at this pacing fits between two live frames (seen:
                        # no flash); the keyboard accepts it, though 04 f0 may not ack yet
+TRIES = 3              # whole transactions (one retry was sometimes not enough: seen)
+RETRY_DELAY = 0.5      # before repeating a rejected transaction
+BEGIN_TRIES = 7        # a half-sent transaction makes the keyboard reject every begin packet
+                       # for about 2.2 s (measured); this waits up to 3 s
+MAX_LOST_FRAMES = 40   # live frames lost in a row before giving up (2 s at 20 fps)
+# a packet the keyboard stalled or didn't answer; unplugging gives ENODEV or EIO instead
+TRANSIENT = (errno.EPIPE, errno.ETIMEDOUT)
 
 
 class NotFound(RuntimeError):
@@ -136,33 +144,61 @@ class Keyboard:
 
 class Wired(Keyboard):
     transport = "wired"
+    _lost_frames = 0
+
+    @staticmethod
+    def _io(call, *args):
+        """A report exchange; a packet the keyboard didn't take counts as rejected, so the
+        transaction around it is retried."""
+        try:
+            return call(*args)
+        except OSError as exc:
+            if exc.errno in TRANSIENT:
+                raise Rejected(f"keyboard did not answer ({exc.strerror})") from exc
+            raise
+
+    @staticmethod
+    def _retry(transaction):
+        # the keyboard occasionally rejects a transaction, e.g. right after a large write or
+        # one of its own Fn keys
+        for attempt in range(TRIES):
+            try:
+                return transaction()
+            except Rejected:
+                if attempt == TRIES - 1:
+                    raise
+                time.sleep(RETRY_DELAY)
+
+    def _begin(self, begin: int = 0x18) -> None:
+        for attempt in range(BEGIN_TRIES):
+            try:
+                self._send([0x04, begin])
+                return
+            except Rejected:
+                if attempt == BEGIN_TRIES - 1:
+                    raise
+                time.sleep(RETRY_DELAY)
 
     def _send(self, payload, check=True) -> bytes:
-        self.dev.set_feature(payload)
+        self._io(self.dev.set_feature, payload)
         time.sleep(PACKET_DELAY)
-        reply = self.dev.get_feature()
+        reply = self._io(self.dev.get_feature)
         if check and (reply[:2] != bytes(payload[:2]) or reply[3] != 1):
             raise Rejected(f"keyboard rejected {bytes(payload[:2]).hex(' ')} "
                            f"(reply {reply[:8].hex(' ')})")
         return reply
 
     def transaction(self, cmd: int, data: bytes = b"", apply: bool = True, begin: int = 0x18):
-        # the keyboard occasionally rejects a transaction right after a large write
-        for attempt in (1, 2):
-            try:
-                n = (len(data) + 63) // 64
-                self._send([0x04, begin])
-                self._send([0x04, cmd, 0, 0, 0, 0, 0, 0, n])
-                for i in range(n):
-                    self._send(data[i * 64:(i + 1) * 64], check=False)
-                self._send([0x04, 0x02])
-                if apply:
-                    self._send([0x04, 0xF0])
-                return
-            except Rejected:
-                if attempt == 2:
-                    raise
-                time.sleep(0.5)
+        def once():
+            n = (len(data) + 63) // 64
+            self._begin(begin)
+            self._send([0x04, cmd, 0, 0, 0, 0, 0, 0, n])
+            for i in range(n):
+                self._send(data[i * 64:(i + 1) * 64], check=False)
+            self._send([0x04, 0x02])
+            if apply:
+                self._send([0x04, 0xF0])
+        self._retry(once)
 
     def light(self, effect, fast=False):
         """fast: live-frame pacing, for use during a transition (see transition.py)."""
@@ -171,10 +207,10 @@ class Wired(Keyboard):
             return
         for n, p in enumerate([[0x04, 0x18], [0x04, 0x13, 0, 0, 0, 0, 0, 0, 1],
                                effect.payload(), [0x04, 0x02], [0x04, 0xF0]]):
-            self.dev.set_feature(p)
+            self._io(self.dev.set_feature, p)
             time.sleep(FAST_DELAY)
             if n in (0, 1, 3):
-                reply = self.dev.get_feature()
+                reply = self._io(self.dev.get_feature)
                 if reply[:2] != bytes(p[:2]) or reply[3] != 1:
                     raise Rejected(f"keyboard rejected {bytes(p[:2]).hex(' ')} (reply "
                                    f"{reply[:8].hex(' ')})")
@@ -198,30 +234,26 @@ class Wired(Keyboard):
         data = bytearray(64)
         data[0:14] = block[0:14]
         data[62:64] = block[14:16]
-        for attempt in (1, 2):
-            try:
-                self._send([0x04, 0x18])
-                self._send([0x04, 0x17, 0x01, 0, 0, 0, 0, 0, 1])
-                time.sleep(PACKET_DELAY)
-                self.dev.set_feature(bytes(data))
-                time.sleep(PACKET_DELAY)
-                # the end reply carries the sum of the data packet and the packet count
-                reply = self._send([0x04, 0x02])
-                if reply[4] != (sum(data) & 0xFF) or reply[5] != 1:
-                    raise Rejected(f"keyboard did not take the settings (reply "
-                                   f"{reply[:6].hex(' ')})")
-                return
-            except Rejected:
-                if attempt == 2:
-                    raise
-                time.sleep(0.5)
+
+        def once():
+            self._begin()
+            self._send([0x04, 0x17, 0x01, 0, 0, 0, 0, 0, 1])
+            time.sleep(PACKET_DELAY)
+            self._io(self.dev.set_feature, bytes(data))
+            time.sleep(PACKET_DELAY)
+            # the end reply carries the sum of the data packet and the packet count
+            reply = self._send([0x04, 0x02])
+            if reply[4] != (sum(data) & 0xFF) or reply[5] != 1:
+                raise Rejected(f"keyboard did not take the settings (reply "
+                               f"{reply[:6].hex(' ')})")
+        self._retry(once)
 
     def upload_image(self, blob, frames, progress=None):
         chunks = len(blob) // CHUNK
         path = hidraw.find(*WIRED, SCREEN_IFACE)
         if not path:
             raise NotFound(f"screen interface {SCREEN_IFACE} not found")
-        self._send([0x04, 0x18])
+        self._begin()
         self._send([0x04, 0x72, frames, 0, 0, 0, 0, 0, chunks & 0xFF, chunks >> 8])
         screen = hidraw.Device(path)
         try:
@@ -237,32 +269,42 @@ class Wired(Keyboard):
     def frame(self, colors):
         """One live frame: {slot: rgb}, stored raw (see lighting.calibrate). It shows only
         while frames keep arriving; the effect returns when they stop. The host must read
-        the ack after the header and after 04 02 or the keyboard stops taking frames."""
+        the ack after the header and after 04 02 or the keyboard stops taking frames. A packet
+        the keyboard stalls (an occasional EPIPE) costs only this frame, unless it goes on."""
         blob = bytearray(512)
         for k, (slot, rgb) in enumerate(sorted(colors.items())[:128]):
             blob[k * 4:k * 4 + 4] = bytes([slot, *rgb])
         pkts = ([[0x04, 0x20, 0, 0, 0, 0, 0, 0, 8]] + [blob[i:i + 64] for i in range(0, 512, 64)]
                 + [[0x04, 0x02]])
+        lost = None
         for n, p in enumerate(pkts):
-            self.dev.set_feature(p)
-            time.sleep(FRAME_DELAY)
-            if n in (0, len(pkts) - 1):
-                try:
+            try:
+                self.dev.set_feature(p)
+                time.sleep(FRAME_DELAY)
+                if n in (0, len(pkts) - 1):
                     self.dev.get_feature()
-                except OSError:      # occasional EPIPE; costs only this frame
-                    time.sleep(0.02)
+            except OSError as exc:
+                if exc.errno != errno.EPIPE:
+                    raise
+                lost = exc           # still send the rest: the keyboard waits for it
+                time.sleep(0.02)
+        self._lost_frames = self._lost_frames + 1 if lost else 0
+        if self._lost_frames >= MAX_LOST_FRAMES:
+            raise lost
 
     def read_table(self, pages: int = SLOTS * 4 // 64):
         """The live LED table as [(slot, r, g, b)], first `pages` 64-byte pages (16 slots
         each)."""
-        self._send([0x04, 0x18])
-        self._send([0x04, 0xF5, 0, 0, 0, 0, 0, 0, pages])
-        raw = bytearray()
-        for _ in range(pages):
-            time.sleep(TABLE_DELAY)
-            raw += self.dev.get_feature()
-        self._send([0x04, 0x02])
-        return [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
+        def once():
+            self._begin()
+            self._send([0x04, 0xF5, 0, 0, 0, 0, 0, 0, pages])
+            raw = bytearray()
+            for _ in range(pages):
+                time.sleep(TABLE_DELAY)
+                raw += self._io(self.dev.get_feature)
+            self._send([0x04, 0x02])
+            return [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
+        return self._retry(once)
 
 
 class Dongle(Keyboard):
