@@ -101,13 +101,19 @@ Column {
         visible: root.still && root.wired
         foreground: Commons.Color.popups.text
         readonly property var styles: ["wave", "fade", "explode", "none"]
-        options: [{ value: "wave", label: "Like the look" }, { value: "fade", label: "Fade" },
+        options: [{ value: "wave", label: "Sweep" }, { value: "fade", label: "Fade" },
                   { value: "explode", label: "Burst" }, { value: "none", label: "At once" }]
         value: root.transition
         onChanged: function(v) { root.transitionPicked(v) }
         onHovered: function(i, on) { root.looked({ style: styles[i] }, on) }
       }
-      Label { visible: root.still && !root.wired; quiet: true; text: "At once. Sweeps need the cable." }
+      Label {
+        visible: root.still
+        quiet: true
+        text: !root.wired ? "Animations need the cable."
+          : ({ wave: "Follows the colours: Sunset runs down.", fade: "All keys blend at the same time.",
+               explode: "Spreads out from the middle.", none: "No animation." })[root.transition] || ""
+      }
     }
   }
 }
