@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-22 (widget on Omarchy 4.5 and later)
+- With several monitors, or after `f75ctl` in a terminal, every copy of the widget shows the
+  keyboard's current colour, brightness and effect.
+- The dropdowns use the theme's popup colours; on light themes the text was dark on black.
+- While music plays, the icon's wheel and right-click and the `brighter`, `dimmer`,
+  `brightness` and `reset` key bindings change nothing. They could wait 15 s for the
+  keyboard, and stopping the music waited with them.
+- The `music` key binding stops music that was started from another monitor's panel.
+- Tested on Omarchy 4.6; it still loads on 4.0.6.
 ## 2026-12-22 (command line and config)
 - `f75ctl --dry-run gif` no longer writes the image to a connected keyboard's LCD.
 - Fn-layer macros over the dongle are refused before they replace the macro store, and macros

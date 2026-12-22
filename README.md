@@ -17,7 +17,7 @@ Your **AULA F75 Max** follows your [Omarchy](https://omarchy.org) theme, and eve
 ## Install
 
 You need:
-- an AULA F75 Max and Omarchy (tested on Omarchy 4.0.6; other versions are untested)
+- an AULA F75 Max and Omarchy (tested on Omarchy 4.0.6 and 4.6; other versions are untested)
 - `/usr/bin/python3` 3.11 or newer, and `jq` for the widget
 - optionally [`cava`](https://github.com/karlstav/cava) for the music visualiser and `python-pillow` for LCD images (`install.sh` says which are missing)
 

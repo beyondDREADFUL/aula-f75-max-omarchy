@@ -359,6 +359,13 @@ Panel {
              on ? "Music on: bars follow the sound" : "Music off, back on the theme colour")
   }
 
+  // The key binding: the helper knows whether music plays, this copy of the widget may not
+  // (it can be started from the panel on another monitor).
+  function toggleMusic() {
+    root.act(["music", "toggle", "--bars", root.musicBars, "--background", root.musicBackground],
+             "music", "Switching the music visualiser…", "Music visualiser switched")
+  }
+
   // The value one step from `current` in `values` (direction -1 or 1), stopping at the ends.
   function neighbour(values, current, direction) {
     var i = values.indexOf(current)
@@ -409,6 +416,33 @@ Panel {
     onFileChanged: reload()
   }
 
+  // state.json is rewritten after every change to the keyboard, whoever made it: the widget on
+  // another monitor, f75ctl in a terminal, or the theme hook. Read it back so all copies agree.
+  property bool stateFileSeen: false
+
+  FileView {
+    path: Quickshell.env("HOME") + "/.local/state/omarchy/aula-f75/state.json"
+    watchChanges: true
+    printErrors: false
+    onLoaded: {
+      if (root.stateFileSeen) stateTimer.restart()
+      root.stateFileSeen = true
+    }
+    onLoadFailed: root.stateFileSeen = true
+    onFileChanged: reload()
+  }
+
+  // Waits out this widget's own commands: a status read between two of them would briefly
+  // show the older value.
+  Timer {
+    id: stateTimer
+    interval: 300
+    onTriggered: {
+      if (helperProcess.current || root.queue.length > 0) stateTimer.restart()
+      else root.refresh()
+    }
+  }
+
   // The theme change moves the keyboard colour. The hook applies it a moment later,
   // so wait for that before reading state back.
   Connections {
@@ -428,6 +462,8 @@ Panel {
     }
   }
 
+  // Every monitor's bar builds a copy of this widget: the first answers, and the next takes over
+  // when it goes. Omarchy 4.5 has ShellIpc for this, but 4.0 doesn't, and the widget must load there.
   IpcHandler {
     target: root.moduleName
 
@@ -436,7 +472,7 @@ Panel {
     function toggle(): void { root.toggle() }
     function refresh(): void { root.refresh() }
     function reset(): void { root.resetToTheme() }
-    function music(): void { root.setMusic(!root.musicOn) }
+    function music(): void { root.toggleMusic() }
     function brightness(level: int): void { root.setBrightness(level) }
     function brighter(): void { root.setBrightness(root.brightness + 1) }
     function dimmer(): void { root.setBrightness(root.brightness - 1) }
@@ -534,10 +570,10 @@ Panel {
         height: Math.min(column.height, Style.space(240)) + 2 * padding
 
         background: Rectangle {
-          color: Qt.rgba(0, 0, 0, 0.92)
+          color: Commons.Color.popups.background
           radius: Style.cornerRadius
           border.width: Style.space(1)
-          border.color: root.fg
+          border.color: Commons.Color.popups.border
         }
 
         contentItem: Flickable {
@@ -704,7 +740,7 @@ Panel {
   }
   readonly property string heroDetail: !root.connected ? ""
     : root.musicOn ? root.displayName(root.musicBars) : root.displayName(root.effect)
-  readonly property string heroMeta: !root.connected ? "Plug in the cable or the 2.4G dongle"
+  readonly property string heroMeta: !root.connected ? "Plug in cable or dongle"
     : root.musicOn ? "Bars over " + root.displayName(root.musicBackground).toLowerCase()
     : root.sameColour ? (root.pinned ? "Kept · matches the theme" : "Matches the theme")
     : (root.pinned ? "Kept · theme " : "Theme ") + root.themeHex
@@ -1101,6 +1137,7 @@ Panel {
         Text {
           width: parent.width
           height: lineMetrics.height
+          textFormat: Text.PlainText
           text: root.statusShown ? root.message : " "
           maximumLineCount: 1
           elide: Text.ElideRight
