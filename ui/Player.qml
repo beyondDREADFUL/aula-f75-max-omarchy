@@ -54,7 +54,7 @@ Item {
 
   Timer {
     id: clock
-    interval: 40
+    interval: 50                         // as often as the keyboard gets frames
     repeat: true
     running: root.live && !root.calm && (root.moving || root.from !== null)
     onTriggered: { root.now = (Date.now() - root.began) / 1000; root.draw() }

@@ -30,7 +30,6 @@ Rectangle {
   readonly property real pad: Style.space(14)
   readonly property real unit: (width - 2 * pad) / Board.WIDTH
   readonly property color plate: "#121316"
-  readonly property color cap: "#26282d"
 
   function at(v) { return Math.round(v * unit) }
 
@@ -40,18 +39,25 @@ Rectangle {
   border.width: 1
   border.color: Util.alpha(Commons.Color.popups.text, 0.22)
 
-  readonly property var lights: {        // read once per frame, not once per part of a key
-    var out = [], dark = Qt.color("#000000")
-    for (var i = 0; i < Board.KEYS.length; i++)
-      out.push(lit && colors[i] ? Qt.color("#" + String(colors[i]).replace("#", "")) : dark)
+  // The four colours of every key, worked out once per frame and in plain numbers: a motion
+  // changes them 20 times a second.
+  readonly property var faces: {
+    var out = [], haze = 0.02 + 0.022 * level
+    for (var i = 0; i < Board.KEYS.length; i++) {
+      var c = lit && colors[i] ? Looks.rgb(colors[i]) : [0, 0, 0]
+      var r = c[0] / 255, g = c[1] / 255, b = c[2] / 255
+      var strong = Math.max(r, g, b), pale = Math.min(r, g, b) * strong
+      // white light turns the whole cap pale, a colour only tints it
+      var tint = (0.5 + 0.3 * pale) * Math.sqrt(strong)
+      out.push({
+        glow: Qt.rgba(r, g, b, haze),
+        skirt: Qt.rgba(1 - 0.894 * (1 - r), 1 - 0.886 * (1 - g), 1 - 0.871 * (1 - b), 1),      // light added to #1b1d21
+        cap: Qt.rgba(0.149 + (r - 0.149) * tint, 0.157 + (g - 0.157) * tint, 0.176 + (b - 0.176) * tint, 1),  // #26282d
+        label: pale > 0.6 ? "#14161a"      // from #7d828a to the light, nearly white
+          : Qt.rgba(0.49 + (0.2 * r + 0.8 - 0.49) * strong, 0.51 + (0.2 * g + 0.8 - 0.51) * strong, 0.541 + (0.2 * b + 0.8 - 0.541) * strong, 1)
+      })
+    }
     return out
-  }
-
-  // light added to a dark surface
-  function over(a, b) { return Qt.rgba(1 - (1 - a.r) * (1 - b.r), 1 - (1 - a.g) * (1 - b.g), 1 - (1 - a.b) * (1 - b.b), 1) }
-
-  function mix(a, b, t) {
-    return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
   }
 
   Item {
@@ -73,7 +79,7 @@ Rectangle {
         width: root.at(key.x + key.w) - root.at(key.x) + 2 * spread
         height: root.at(key.y + key.h) - root.at(key.y) + 2 * spread
         radius: Style.space(4) + spread
-        color: Util.alpha(root.lights[index % Board.KEYS.length], 0.02 + 0.022 * root.level)
+        color: root.faces[index % Board.KEYS.length].glow
       }
     }
 
@@ -83,10 +89,7 @@ Rectangle {
         id: key
         required property var modelData
         required property int index
-        readonly property color light: root.lights[index]
-        // white light turns the whole cap pale, a colour only tints it
-        readonly property real pale: Math.min(light.r, light.g, light.b) * strength
-        readonly property real strength: Math.max(light.r, light.g, light.b)
+        readonly property var face: root.faces[index]
 
         x: root.at(modelData.x)
         y: root.at(modelData.y)
@@ -97,7 +100,7 @@ Rectangle {
         Rectangle {
           anchors.fill: parent
           radius: Style.space(4)
-          color: root.over(Qt.color("#1b1d21"), key.light)
+          color: key.face.skirt
         }
         // the cap, tinted by the light under it
         Rectangle {
@@ -107,12 +110,12 @@ Rectangle {
           anchors.topMargin: Style.space(1)
           anchors.bottomMargin: Style.space(4)
           radius: Style.space(3)
-          color: root.mix(root.cap, key.light, (0.5 + 0.3 * key.pale) * Math.sqrt(key.strength))
+          color: key.face.cap
           Text {
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: key.modelData.label
-            color: key.pale > 0.6 ? "#14161a" : root.mix(Qt.color("#7d828a"), root.mix(key.light, Qt.color("#ffffff"), 0.8), key.strength)
+            color: key.face.label
             font.family: Style.font.family
             font.pixelSize: Math.round(Style.font.caption * (key.modelData.label.length > 1 ? 0.9 : 1.1))
           }
