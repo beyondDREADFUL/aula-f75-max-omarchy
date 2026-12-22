@@ -98,6 +98,8 @@ Item {
     aim = on ? what : null
     dwell.restart()
   }
+  // It was clicked: from here on the drawing shows the keys, whatever changes them next.
+  function taken() { dwell.stop(); aim = null; peek = null }
   function nameOf(what) { return what.item ? "look " + what.item.id : JSON.stringify(what) }
   Timer {
     id: dwell                            // passing over a tile on the way to another shows nothing
@@ -212,6 +214,7 @@ Item {
     if (item.speed >= 0) moves.speed = item.speed
     expect(Object.assign(moves, { look: item.look, lookId: item.id, lookName: item.id === "" ? "" : item.name,
                                   keys: item.keys, main: Looks.mainColour(item.look, roles) }))
+    taken()
     if (item.id === "") sendLook(item.look)
     else { sweeps = true; run(["look", item.id]) }
   }
@@ -224,9 +227,9 @@ Item {
     sendLook(look, lookId)
   }
 
-  function setEffect(name) { expect({ effect: name }); run(["effect", name, String(shown.speed)]) }
+  function setEffect(name) { expect({ effect: name }); taken(); run(["effect", name, String(shown.speed)]) }
   function setSpeed(n) { expect({ speed: n }); run(["speed", String(n)]) }
-  function setRainbow(on) { expect({ rainbow: on }); run(["rainbow", on ? "on" : "off"]) }
+  function setRainbow(on) { expect({ rainbow: on }); taken(); run(["rainbow", on ? "on" : "off"]) }
   function setTransition(style) { expect({ transition: style }); run(["transition", style]) }
   function setBrightness(n) {
     n = Math.max(1, Math.min(5, Math.round(n)))
@@ -236,6 +239,7 @@ Item {
   }
   function setMusic(on, bars, background) {
     expect({ music: { on: on, bars: bars, background: background, keys: music.keys } })
+    taken()
     run(on ? ["music", "start", "--bars", bars, "--background", background] : ["music", "stop"])
   }
 

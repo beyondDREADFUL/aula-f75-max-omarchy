@@ -73,6 +73,11 @@ Item {
     off_(); clock.wait(400)
     check("and it stays", drawn(sunset) && panel.title === "Sunset", panel.title)
 
+    answer("ocean")
+    reset("zones"); at(named("Sunset")); until(function() { return panel.previewing }, 600); click(named("Sunset")); answer("sunset"); answer("ocean")
+    check("a change from elsewhere shows, though the pointer is still there", until(function() { return drawn(look("ocean").keys) }, 1500) && panel.title === "Ocean", panel.title)
+    off_(); clock.wait(200)
+
     reset("zones"); panel.moveCursor(1, 0); panel.moveCursor(1, 0)
     check("the keyboard's cursor previews too", until(function() { return panel.previewing }, 600) && panel.title === "Two-tone" && sent.length === 0, [panel.title, sent])
     reset("zones"); click(named("motion")); at(named("Rolling"))
@@ -101,6 +106,8 @@ Item {
     check("the whole music row is the switch", is([["music", "start", "--bars", "rainbow", "--background", "off"]]), sent)
     reset("music"); clock.wait(30)
     check("a tab says what runs", !!named("On"), "")
+    off_(); at(named("Music on the keys")); clock.wait(250); click(named("Music on the keys")); clock.wait(350)
+    check("stopping the music stops the drawn bars", is([["music", "stop"]]) && !panel.previewing && drawn(panel.shown.keys), [sent, panel.title])
     reset("zones")
     check("and nothing when nothing does", !named("On") && !named("off") && !named("still"), "")
   }

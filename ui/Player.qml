@@ -23,6 +23,7 @@ Item {
   readonly property bool moving: scene.motion !== undefined || scene.bars !== undefined
 
   property string was: ""
+  property bool rested: false            // the scene before was a still look: only those sweep
   property var from: null                // where the transition started, null for none
   property var starts: null
   property real began: 0
@@ -33,8 +34,9 @@ Item {
     if (text === was) return
     was = text
     from = null
-    var old = scene.start || colors
-    if (live && !calm && scene.keys && scene.style && scene.style !== "none" && old.length === 80
+    var old = scene.start || colors, still = rested || !!scene.start
+    rested = !!scene.keys
+    if (still && live && !calm && scene.keys && scene.style && scene.style !== "none" && old.length === 80
         && scene.keys.length === 80 && Looks.differing(old, scene.keys) > Looks.FEW) {
       from = old
       starts = Looks.delays(scene.style, scene.look)
