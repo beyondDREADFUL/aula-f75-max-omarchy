@@ -108,7 +108,9 @@ Item {
     var before = seen
     seen = status
     if (!status || !status.lookId || !before || before.lookId) return
-    if (!discarding) unsaved = { look: before.look, keys: before.keys }
+    var kept = (status.looks || []).some(function(l) { return Looks.same(l.look, before.look) })
+    var undone = editing && Looks.same(status.look, work)
+    if (!discarding && !kept && !undone) unsaved = { look: before.look, keys: before.keys }
     discarding = false
   }
   function keepUnsaved() { if (lookId === "" && status) unsaved = { look: look, keys: shown.keys } }
@@ -176,6 +178,7 @@ Item {
     work = Looks.copy(look)
     past = []
     touched = false
+    discarding = false
     stop = 0
     if (brush === "") {
       var used = Looks.colours(look)

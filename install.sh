@@ -72,10 +72,11 @@ cfg="$HOME/.config/omarchy/aula-f75/config.toml"
 plug="$HOME/.config/omarchy/plugins/beyond.aula-f75"
 if [ "$(cd "$plug" 2>/dev/null && pwd -P)" != "$(cd "$here" && pwd -P)" ]; then
     run mkdir -p "$plug/bin"
-    run cp "$here/manifest.json" "$here/AulaF75.qml" "$plug/"
     run rm -rf "$plug/ui"           # as a whole, so removed files don't linger
     run cp -r "$here/ui" "$plug/"
     run cp "$here/bin/aula-f75" "$plug/bin/"
+    # last: a running shell may load the widget again as soon as these change
+    run cp "$here/AulaF75.qml" "$here/manifest.json" "$plug/"
 fi
 run chmod +x "$plug/bin/aula-f75"
 # state and the keyboard lock; the service may write only here, so it must exist
@@ -99,7 +100,8 @@ root udevadm control --reload
 root udevadm trigger --subsystem-match=hidraw --action=change
 
 # ---- bar widget ----
-# Enable it once; a shell restart shows it, so only a fresh enable triggers one.
+# Enable it once, which takes a shell restart to show. After that the running shell only has to
+# load the new files; one that can't is restarted.
 if command -v omarchy >/dev/null && command -v jq >/dev/null; then
     enabled=$(omarchy plugin list --json 2>/dev/null \
         | jq -r '.[] | select(.id == "beyond.aula-f75") | .enabled' || true)
@@ -118,6 +120,8 @@ if command -v omarchy >/dev/null && command -v jq >/dev/null; then
         else
             echo "Bar widget not enabled; do it from the desktop: omarchy plugin enable beyond.aula-f75"
         fi
+    elif ! run omarchy-shell shell reloadPlugins; then
+        run omarchy restart shell || true
     fi
 else
     echo "Bar widget not enabled: install Omarchy's omarchy command and jq, then re-run ./install.sh"

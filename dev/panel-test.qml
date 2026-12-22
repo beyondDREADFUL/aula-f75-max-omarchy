@@ -41,6 +41,7 @@ Item {
     var s = Looks.copy(panel.status), l = s.looks.find(function(l) { return l.id === id })
     panel.status = Object.assign(s, { lookId: id, lookName: l.name, look: l.look, keys: l.keys, effect: l.effect || "static", rainbow: l.rainbow }, change || {}); settle()
   }
+  function stroke() { panel.status = Object.assign(Looks.copy(panel.status), { lookId: "", lookName: "", look: panel.work, keys: Looks.render(panel.work, panel.roles) }); settle() }
   function is(want) { return JSON.stringify(sent) === JSON.stringify(want) }
 
   function off(a, b) {
@@ -160,9 +161,18 @@ Item {
       check("and so does its new name", !panel.renaming, panel.renaming)
       reset("painted"); answer("ocean")
       check("a painting replaced from elsewhere is kept", !!panel.unsaved && Looks.same(panel.unsaved.look, t.fixtures.painted.look), panel.unsaved)
-      panel.edit(); drag("a", "d"); panel.save("Other")
+      panel.edit(); drag("a", "d"); var b = panel.work; stroke()
+      panel.save("Other")
+      var after = Looks.copy(panel.status)
+      after.looks.push({ id: "other", name: "Other", builtin: false, look: b, keys: panel.status.keys, effect: "static", speed: 3, rainbow: false })
+      panel.status = after; answer("other")
       check("saving another keeps it too", !!panel.unsaved && Looks.same(panel.unsaved.look, t.fixtures.painted.look), panel.unsaved)
-      reset("zones"); panel.edit(); drag("a", "d"); panel.status = Object.assign(Looks.copy(t.fixtures.zones), { lookId: "", look: JSON.parse(sent[0][1]) })
+      reset("painted"); answer("ocean"); panel.edit(); drag("a", "d"); stroke(); panel.undo(); answer("ocean")
+      check("undoing a stroke keeps it too", !!panel.unsaved && Looks.same(panel.unsaved.look, t.fixtures.painted.look), panel.unsaved)
+      reset("zones"); panel.edit(); drag("a", "d"); click(named("Cancel")); answer("layers")
+      panel.edit(); drag("a", "d"); stroke(); var c = panel.work; panel.done(); answer("ocean")
+      check("a quick Cancel doesn't drop the next painting", !!panel.unsaved && Looks.same(panel.unsaved.look, c), panel.unsaved)
+      reset("zones"); panel.edit(); drag("a", "d"); stroke()
       click(named("Cancel")); answer("layers")
       check("but not one that was cancelled", panel.unsaved === null, panel.unsaved)
       reset("zones"); panel.edit(); drag("a", "d"); panel.status = Looks.copy(t.fixtures.music); settle()

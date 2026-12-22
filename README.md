@@ -18,7 +18,7 @@ Your **AULA F75 Max** in the colours of your [Omarchy](https://omarchy.org) them
 ## Install
 
 You need:
-- an AULA F75 Max and Omarchy (tested on Omarchy 4.0.6 and 4.6; other versions are untested)
+- an AULA F75 Max and Omarchy (tested on Omarchy 4.6; on 4.0.6 only the panel's contents have been, not the whole widget)
 - `/usr/bin/python3` 3.11 or newer, and `jq` for `install.sh` to enable the widget
 - optionally [`cava`](https://github.com/karlstav/cava) for the music visualiser and `python-pillow` for LCD images (`install.sh` says which are missing)
 
@@ -28,7 +28,7 @@ cd aula-f75-max-omarchy
 ./install.sh
 ```
 
-`install.sh` asks for sudo once, to add a udev rule, a systemd one-shot unit and an `aula` group. The first time, it also enables the bar widget and restarts the shell, if `omarchy` and `jq` are installed. `./install.sh --dry-run` prints every command without running any of them.
+`install.sh` asks for sudo once, to add a udev rule, a systemd one-shot unit and an `aula` group. The first time, it also enables the bar widget and restarts the shell, if `omarchy` and `jq` are installed; later it only reloads the widget. `./install.sh --dry-run` prints every command without running any of them.
 
 Log out and back in once so the `aula` group applies. The keyboard then follows your theme. To apply it right away:
 
