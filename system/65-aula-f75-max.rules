@@ -13,6 +13,7 @@ ACTION=="add|change", SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="0c45", ENV{ID_MOD
 ACTION=="add|change", SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="05ac", ENV{ID_MODEL_ID}=="024f", ATTRS{product}=="2.4G Dongle", ENV{ID_USB_INTERFACE_NUM}=="03", GROUP="aula", MODE="0660", TAG+="uaccess", TAG+="systemd", ENV{SYSTEMD_WANTS}+="aula-f75.service"
 
 # When one transport disappears, apply again so the other one (for example the dongle
-# after the cable is unplugged) gets the theme. Event-driven, no polling.
-ACTION=="remove", SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="0c45", ENV{ID_MODEL_ID}=="800a", TAG+="systemd", ENV{SYSTEMD_WANTS}+="aula-f75.service"
-ACTION=="remove", SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="05ac", ENV{ID_MODEL_ID}=="024f", ENV{ID_MODEL}=="2.4G_Dongle", TAG+="systemd", ENV{SYSTEMD_WANTS}+="aula-f75.service"
+# after the cable is unplugged) gets the theme, and so the widget sees it go. SYSTEMD_WANTS
+# does nothing for a device that is leaving, so this starts the unit itself.
+ACTION=="remove", SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="0c45", ENV{ID_MODEL_ID}=="800a", ENV{ID_USB_INTERFACE_NUM}=="03", RUN+="/usr/bin/systemctl --no-block start aula-f75.service"
+ACTION=="remove", SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="05ac", ENV{ID_MODEL_ID}=="024f", ENV{ID_MODEL}=="2.4G_Dongle", ENV{ID_USB_INTERFACE_NUM}=="03", RUN+="/usr/bin/systemctl --no-block start aula-f75.service"

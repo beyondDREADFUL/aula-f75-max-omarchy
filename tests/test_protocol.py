@@ -102,8 +102,7 @@ class Effects(unittest.TestCase):
             "01 00 ff 00 00 00 00 00 00 05 03 00 00 00 aa 55", "04 02", "04 f0"])
 
     def test_dongle_lighting_message(self):
-        kb = fake(Dongle)
-        kb._send = Dongle._send.__get__(kb)
+        kb = fake(Dongle, ReplyDev(after=[b"\x05\x10\x00\x00"]))
         kb.light(lighting.Effect("static", (0, 255, 255)))
         msg = kb.dev.writes[0]
         self.assertEqual(msg[:19].hex(" "),
@@ -134,7 +133,7 @@ class DongleReplies(unittest.TestCase):
                 kb.light(lighting.Effect("static", (0, 255, 0)))
 
     def test_full_accepting_reply_passes(self):
-        kb = fake(Dongle, ReplyDev(after=[b"\x03\x10\x00\x00"]))
+        kb = fake(Dongle, ReplyDev(after=[b"\x03\x10\x00\x00", b"\x05\x10\x00\x00"]))
         kb.light(lighting.Effect("static", (0, 255, 0)))
 
     def test_short_battery_reply_is_rejected(self):
@@ -229,9 +228,11 @@ class Settings(unittest.TestCase):
 
     def test_cable_rejects_a_wrong_sum(self):
         kb = fake(Wired, SettingsDev(bad_sum=1))
-        with unittest.mock.patch("time.sleep"), self.assertRaises(Rejected):
+        with unittest.mock.patch("time.sleep"), \
+                unittest.mock.patch("time.monotonic", side_effect=range(99)), \
+                self.assertRaises(Rejected):
             kb.settings(0, 1)
-        self.assertEqual(kb.dev.features.count("04 18"), 2)     # one retry
+        self.assertGreater(kb.dev.features.count("04 18"), 1)      # retried
 
     def test_dongle_message(self):
         kb = fake(Dongle)

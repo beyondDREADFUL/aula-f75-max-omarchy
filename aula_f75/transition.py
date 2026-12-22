@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import time
 
+from .device import Rejected
 from .layout import COLS, POS, ROWS
 from .lighting import Effect, calibrate
 
@@ -45,8 +46,12 @@ def run(kb, old, new, effect: Effect, style: str = "wave", seconds: float = 1.0)
         kb.light(effect)
         return
     level = effect.brightness
-    kb.frame({s: calibrate(old, level) for s in POS})
-    kb.light(effect, fast=True)
+    try:
+        kb.frame({s: calibrate(old, level) for s in POS})
+        kb.light(effect, fast=True)
+    except Rejected:
+        kb.light(effect)            # with its retries; the colour matters, not the animation
+        return
     n = max(2, round(seconds * FPS))
     for i in range(n + 1):
         start = time.time()
