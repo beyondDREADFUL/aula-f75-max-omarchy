@@ -133,6 +133,14 @@ class Survives(OnKeys):
         # nothing can be read back, so the table is always sent
         self.assertEqual(self.do("set-brightness", "2", kb=kb), ["table", "custom"])
 
+    def test_over_the_dongle_a_table_arrives_behind_one_colour(self):
+        kb = Keys("wireless")
+        self.do("look", "duo", kb=kb)
+        self.assertEqual(self.do("look", "sunset", kb=kb), ["static", "table", "custom"])
+        self.assertShown("sunset", kb=kb)
+        self.do("look", "white", kb=kb)         # one colour is already showing
+        self.assertEqual(self.do("look", "sunset", kb=kb), ["table", "custom"])
+
     def test_a_look_with_own_colours_needs_no_theme(self):
         (self.state / "theme/colors.toml").unlink()
         self.do("look", OWN)

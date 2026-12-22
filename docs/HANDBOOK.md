@@ -433,13 +433,14 @@ reports the keyboard as not answering only when that is silent too. The last chu
 3. Cable: read page 0 for the brightness (§5.2), then a transition (§4.4) when both
    the old and the new look are still and enough keys change, or the table and the effect command
    (one effect command when all keys have one colour, or when only the brightness of the pattern in
-   the table changes); then the LCD clock. Dongle: one `05` message, or the table (`14`), with the stored brightness; when the
+   the table changes); then the LCD clock. Dongle: one `05` message, or the table (`14`), with the stored brightness. A table that is
+   showing changes row by row for 0.7 s as it arrives (**seen**), so between two patterns the look's main
+   colour is shown (static) until the new table is there. When the
    keyboard doesn't answer (§8) the apply is logged as `result=skipped` and saves no state.
 4. Save state and log one line.
 
 Over the cable (**read**): 1.6 s with a 1 s transition, 0.9 s for a pattern without one, 0.6 s for
-one colour, an effect or a brightness. One colour over the dongle takes 0.1 s; a pattern was not
-measured there. Theme changes don't wait for it: the hook only queues the apply.
+one colour, an effect or a brightness. One colour over the dongle takes 0.1 s, a pattern 0.8 s. Theme changes don't wait for it: the hook only queues the apply.
 `--verify` reads the table and checks each key against `calibrate(colour, level)` within 18.
 
 ### 10.2 Automatic colour choice

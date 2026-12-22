@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-22 (3.1.1)
+- Over the dongle, going from one look to another no longer runs down the keyboard row by row: the
+  keys take the new look's main colour, then all change to the look at once.
+
 ## 2026-12-22 (3.1.0: previews)
 - **Point at a look, a motion or music bars and the drawn keyboard plays it**, before anything is
   sent to the keys. The arrows do the same in the gallery.

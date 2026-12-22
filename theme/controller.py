@@ -491,6 +491,11 @@ def _write(args, kb, plan, brightness) -> str:
     elif plan.pattern and _holds_table(args, kb, plan):
         kb.light(effect)
     else:
+        if (kb.transport != "wired" and plan.pattern and changed > FEW_KEYS and not args.edit
+                and len(set(old.values())) > 1):
+            # The dongle takes 0.7 s for a table, and a table that is showing changes row by row
+            # meanwhile. Behind one colour it can't be seen, and then all the keys change at once.
+            kb.light(lighting.Effect("static", plan.target, brightness))
         transition.show(kb, plan.keys, effect)
     if kb.transport != "wired":
         return "n/a"
