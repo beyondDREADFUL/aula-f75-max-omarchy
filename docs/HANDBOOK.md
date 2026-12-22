@@ -353,7 +353,10 @@ works without the `0F` packet v1 sent first; `0F` is the factory reset, see the 
 | `7f`, `80` | | LCD image in 28-byte chunks | **read** (decoded from the vendor program, not tried) |
 
 Acks for `03` (`[03, 04, slot, status]`) arrive several messages late, so only a non-zero
-status is treated as an error. The last chunk's `len` covers only the used bytes, but all
+status is treated as an error. `05` is answered `05 10 00 00` in about 22 ms, or 0.4 s when
+the keyboard was idle; 1-2 % of the answers get lost, and with the keyboard not on 2.4G none
+comes (**read**). So `light` sends it up to three times, then asks for the battery level, and
+reports the keyboard as not answering only when that is silent too. The last chunk's `len` covers only the used bytes, but all
 28 are sent, like the vendor app.
 
 ---
@@ -398,7 +401,8 @@ status is treated as an error. The last chunk's `len` covers only the used bytes
    files and resolve the colour again: another apply may have run in the meantime.
 3. Cable: read page 0 for the brightness (§5.2), then either a transition (§4.4) when both
    the old and the new effect are static and the colour changes, or one effect command;
-   then the LCD clock. Dongle: one `05` message with the stored brightness.
+   then the LCD clock. Dongle: one `05` message with the stored brightness; when the
+   keyboard doesn't answer (§8) the apply is logged as `result=skipped` and saves no state.
 4. Save state and log one line.
 
 About 0.57 s over the cable including the clock, 1.5 s with a 1 s transition, 0.1 s over
@@ -490,7 +494,7 @@ f75ctl music --test --seconds 5             # bars must move the whole time
 
 | Symptom | Check |
 |---|---|
-| nothing happens on theme change | `tail ~/.local/state/omarchy/aula-f75/theme.log`; `result=deferred` means another program held the keyboard |
+| nothing happens on theme change | `tail ~/.local/state/omarchy/aula-f75/theme.log`; `result=deferred` means another program held the keyboard, `result=skipped` that it isn't connected or doesn't answer over 2.4G |
 | `keyboard not found` | `lsusb | grep -iE '0c45:800a|05ac:024f'`; the cable must carry data |
 | permission denied | `id | grep aula` (log in again after install); `ls -l /dev/hidraw*` |
 | `keyboard rejected 04 ..` | close any other program using the keyboard (the vendor app on Windows polls constantly) |

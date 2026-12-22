@@ -41,6 +41,8 @@ FAST_DELAY = 0.004     # an effect sent at this pacing fits between two live fra
 RETRY_DELAY = 0.5      # before repeating a rejected transaction
 RETRY_TIME = 6.0       # no new try after this long. A half-sent transaction makes the keyboard
                        # reject everything for about 2.2 s; the slowest recovery took 3.5 s
+RADIO_TRIES = 3        # the dongle: 1-2 % of the replies get lost
+RADIO_WAIT = 0.7       # a reply takes 22 ms, or 0.4 s when the keyboard was idle
 MAX_LOST_FRAMES = 40   # live frames lost in a row before giving up (2 s at 20 fps)
 # a packet the keyboard stalled or didn't answer; unplugging gives ENODEV or EIO instead
 TRANSIENT = (errno.EPIPE, errno.ETIMEDOUT)
@@ -302,19 +304,33 @@ class Wired(Keyboard):
 class Dongle(Keyboard):
     transport = "wireless"
 
-    def _send(self, cmd, offset, data, length=None):
+    @staticmethod
+    def _message(cmd, offset, data, length=None):
         msg = bytearray(32)
         msg[0:3] = bytes([cmd, len(data) if length is None else length, offset])
         msg[3:3 + len(data)] = data
         msg[31] = sum(msg[:31]) & 0xFF
-        self.dev.write(msg)
+        return bytes(msg)
+
+    def _send(self, cmd, offset, data, length=None):
+        self.dev.write(self._message(cmd, offset, data, length))
         # acks come back over the radio and lag a few messages behind: check status only
-        reply = self.dev.read(33, 0.1)
+        self._check(self.dev.read(33, 0.1))
+        time.sleep(0.02)
+
+    @staticmethod
+    def _check(reply):
         if reply and reply[0] == 0x03 and len(reply) < 4:
             raise Rejected(f"short reply from the dongle ({reply.hex(' ')})")
         if reply and reply[0] == 0x03 and reply[3]:
             raise Rejected(f"keyboard rejected key {reply[2]} (reply {reply[:4].hex(' ')})")
-        time.sleep(0.02)
+
+    def _drain(self):
+        # drop stale replies, but not forever: a chattering dongle must not hang us
+        deadline = time.monotonic() + 1
+        for _ in range(64):
+            if time.monotonic() >= deadline or not self.dev.read(33, 0.05):
+                break
 
     def _send_chunks(self, cmd, buf, total):
         """buf as 28-byte chunks [cmd, len, chunk number, data]; the last chunk's len covers
@@ -323,7 +339,23 @@ class Dongle(Keyboard):
             self._send(cmd, n, buf[n * 28:(n + 1) * 28], length=min(28, total - n * 28))
 
     def light(self, effect, fast=False):
-        self._send(0x05, 0, effect.payload())
+        msg = self._message(0x05, 0, effect.payload())
+        self._drain()
+        for _ in range(RADIO_TRIES):
+            self.dev.write(msg)
+            deadline = time.monotonic() + RADIO_WAIT
+            while (left := deadline - time.monotonic()) > 0:
+                reply = self.dev.read(33, left)
+                self._check(reply)
+                if reply and reply[:2] == msg[:2]:     # not 05 a6, seen when unplugging
+                    return
+        # the dongle takes the command either way. If the keyboard answers another question it
+        # is there, and only its replies to this one are missing
+        try:
+            self.battery()
+        except Rejected as exc:
+            raise NotFound("the keyboard is not answering over 2.4G; is it on and switched "
+                           "to 2.4G?") from exc
 
     def key_colors(self, table, brightness=5):
         self._send_chunks(0x14, table, len(table))
@@ -359,14 +391,10 @@ class Dongle(Keyboard):
         self._send(0x0F if factory else 0x1F, 0, b"")
 
     def battery(self):
-        # drop stale replies, but not forever: a chattering dongle must not hang us
-        deadline = time.monotonic() + 1
-        for _ in range(64):
-            if time.monotonic() >= deadline or not self.dev.read(33, 0.05):
-                break
+        self._drain()
         self.dev.write(bytes([0x20, 0x01]).ljust(32, b"\0"))
-        deadline = time.time() + 1.5
-        while time.time() < deadline:
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
             r = self.dev.read(33, 0.3)
             if r and r[:2] == b"\x20\x01":
                 if len(r) < 4:

@@ -128,6 +128,59 @@ class LostPackets(NoSleep):
                 kb.frame({1: RED})
 
 
+class Radio:
+    """The dongle's hidraw node. `lost` writes get no reply; after `stale` old replies."""
+
+    def __init__(self, lost=0, light=True, battery=True, stale=()):
+        self.lost, self.light, self.battery = lost, light, battery
+        self.queue, self.cmds = list(stale), []
+
+    def write(self, msg):
+        self.cmds.append(msg[0])
+        if self.lost:
+            self.lost -= 1
+        elif msg[0] == 0x05 and self.light:
+            self.queue.append(bytes([5, 0x10, 0, 0]).ljust(32, b"\0"))
+        elif msg[0] == 0x20 and self.battery:
+            self.queue.append(bytes([0x20, 1, 0, 80]).ljust(32, b"\0"))
+
+    def read(self, size, timeout):
+        if self.queue:
+            return self.queue.pop(0)
+        device.time.sleep(timeout)
+        return None
+
+
+class SilentDongle(NoSleep):
+    def light(self, **radio):
+        kb = device.Dongle.__new__(device.Dongle)
+        kb.dev, kb.path, kb._lock_fd = Radio(**radio), "(test)", -1
+        kb.light(lighting.Effect("static", RED))
+        return kb.dev.cmds
+
+    def test_an_answered_command_is_sent_once(self):
+        self.assertEqual(self.light(), [5])
+
+    def test_a_lost_reply_is_sent_again(self):
+        # seen: 1-2 % of the replies don't arrive
+        self.assertEqual(self.light(lost=2), [5, 5, 5])
+
+    def test_an_old_reply_is_not_taken_for_this_one(self):
+        self.assertEqual(self.light(lost=1, stale=[bytes([5, 0x10, 0, 0])]), [5, 5])
+
+    def test_an_unrelated_report_is_not_an_answer(self):
+        self.assertEqual(self.light(lost=1, stale=[None, bytes([5, 0xA6, 0xFF, 1])]), [5, 5])
+
+    def test_a_keyboard_that_answers_only_the_battery_query_is_there(self):
+        self.assertEqual(self.light(light=False), [5, 5, 5, 0x20])
+
+    def test_a_keyboard_that_is_off_is_reported(self):
+        # seen: with the switch not on 2.4G nothing answers
+        with self.assertRaisesRegex(device.NotFound, "not answering"):
+            self.light(light=False, battery=False)
+        self.assertLess(self.now, 6)
+
+
 class ApplyRobust(test_theme.Isolated):
     apply = test_theme.Apply.apply
 
@@ -137,6 +190,14 @@ class ApplyRobust(test_theme.Isolated):
         kb.read_table = mock.Mock(side_effect=Rejected("nak"))
         self.assertEqual(self.apply("apply", "--color", "#ff0000", "--exact", kb=kb)[0], 0)
         self.assertEqual(kb.lit[-1].brightness, 2)
+
+    def test_a_silent_dongle_is_skipped_not_ok(self):
+        cfg.save_state({"brightness": 2, "target": "#0000FF"})
+        kb = FakeKb("wireless", fail=device.NotFound("the keyboard is not answering"))
+        self.assertEqual(self.apply("apply", kb=kb)[0], 0)       # the service must not fail
+        self.assertEqual(self.apply("apply", "--strict", kb=kb)[0], 3)
+        self.assertIn("result=skipped (the keyboard is not answering", self.log())
+        self.assertEqual(cfg.load_state()["target"], "#0000FF")
 
     def waiting(self, kb, change):
         """An opener that runs `change` first: what another program did while we waited."""

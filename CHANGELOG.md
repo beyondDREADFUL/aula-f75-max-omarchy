@@ -11,6 +11,8 @@
 - `f75ctl --dry-run music` no longer applies the theme to the keyboard when it ends.
 - An apply that waited for another one no longer undoes the colour, pin or brightness the
   other one set.
+- With the dongle plugged in but the keyboard off or not on 2.4G, a theme change was logged as
+  ok and `f75ctl light` said nothing. Now it says the keyboard isn't answering.
 - A colour that can't be read (`apply --color nope`) leaves the rainbow on.
 
 ## 2026-10-27 (widget design)

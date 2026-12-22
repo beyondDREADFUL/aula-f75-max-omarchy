@@ -317,6 +317,9 @@ def cmd_apply(args) -> int:
             brightness = _choose_brightness(args, kb, plan.state, plan.config)
             verified = _write(args, kb, plan.state, plan.config, plan.target, brightness)
             _save_and_log(kb, plan, brightness, verified)
+    except NotFound as exc:         # the dongle is in, but the keyboard is off or on another mode
+        cfg.log(f"{plan.summary} transport={kb.transport} result=skipped ({exc})")
+        return EXIT_SKIPPED if getattr(args, "strict", False) else 0
     except (Rejected, OSError, ValueError, RuntimeError) as exc:
         cfg.log(f"{plan.summary} transport={kb.transport} result=failed ({exc})")
         return 1
