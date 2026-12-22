@@ -1,0 +1,88 @@
+#!/bin/bash
+# Draw a QML item with Omarchy's shell components, off screen, and save it as a picture.
+# Nothing appears on the desktop, and the running shell and the keyboard are not touched.
+#
+#   dev/render FILE.qml OUT.png [--theme NAME] [--width N] [--scale N] [--set property=JSON]...
+#              [--wait MS]
+#
+# The item gets --width (default: its implicitWidth) and is drawn at its implicitHeight on the
+# theme's popup background. QML warnings and errors about the plugin's files are printed.
+set -uo pipefail
+file=$(realpath "$1"); out=$(realpath -m "$2"); shift 2
+theme="" width=0 scale=2 wait=700 sets="{}"
+while (($#)); do
+    case $1 in
+    --theme) theme=$2 ;;
+    --width) width=$2 ;;
+    --scale) scale=$2 ;;
+    --wait) wait=$2 ;;
+    --set) sets=$(jq -c --arg k "${2%%=*}" --arg v "${2#*=}" '. + {($k): ($v | try fromjson catch $v)}' <<<"$sets") ;;
+    *) echo "unknown option $1" >&2; exit 2 ;;
+    esac
+    shift 2
+done
+shell=${OMARCHY_PATH:-/usr/share/omarchy}
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/config" "$work/home/.local/state/omarchy/current" "$work/home/.config/omarchy"
+for item in "$shell"/shell/*; do
+    [[ ${item##*/} == shell.qml ]] || ln -s "$item" "$work/config/${item##*/}"
+done
+if [[ -z $theme ]]; then dir=$(realpath "$HOME/.local/state/omarchy/current/theme")
+elif [[ -d $HOME/.config/omarchy/themes/$theme ]]; then dir=$HOME/.config/omarchy/themes/$theme
+else dir=$shell/themes/$theme; fi
+[[ -d $dir ]] || { echo "no theme $theme" >&2; exit 2; }
+ln -s "$dir" "$work/home/.local/state/omarchy/current/theme"
+cp "$HOME/.config/omarchy/shell.json" "$work/home/.config/omarchy/" 2>/dev/null
+[[ -d $HOME/.config/fontconfig ]] && ln -s "$HOME/.config/fontconfig" "$work/home/.config/fontconfig"
+[[ -d $HOME/.local/share/fonts ]] && { mkdir -p "$work/home/.local/share"; ln -s "$HOME/.local/share/fonts" "$work/home/.local/share/fonts"; }
+cat >"$work/config/shell.qml" <<EOF
+import QtQuick
+import Quickshell
+import qs.Commons
+import qs.Commons as Commons
+
+ShellRoot {
+  id: root
+  property var item
+  FloatingWindow {
+    implicitWidth: 1600; implicitHeight: 1400
+    color: Commons.Color.background
+    Rectangle {
+      id: frame
+      readonly property int pad: Style.spacing.popupPadding
+      width: root.item ? root.item.width + 2 * pad : 10
+      height: root.item ? root.item.height + 2 * pad : 10
+      color: Commons.Color.popups.background
+      Item { id: host; x: frame.pad; y: frame.pad; width: 1; height: 1 }
+    }
+  }
+  Timer {
+    interval: 300; running: true
+    onTriggered: {
+      var c = Qt.createComponent($(jq -Rn --arg p "file://$file" '$p'))
+      if (c.status !== Component.Ready) { console.log("RENDER_ERROR " + c.errorString()); Qt.quit(); return }
+      root.item = c.createObject(host, $sets)
+      if (!root.item) { console.log("RENDER_ERROR " + c.errorString()); Qt.quit(); return }
+      root.item.width = $width > 0 ? $width : Qt.binding(function() { return root.item.implicitWidth })
+      root.item.height = Qt.binding(function() { return root.item.implicitHeight })
+      shot.start()
+    }
+  }
+  Timer {
+    id: shot
+    interval: $wait
+    onTriggered: frame.grabToImage(function(r) {
+      r.saveToFile($(jq -Rn --arg p "$out" '$p'))
+      console.log("RENDER_SAVED " + Math.round(frame.width) + "x" + Math.round(frame.height)); Qt.quit()
+    }, Qt.size(frame.width * $scale, frame.height * $scale))
+  }
+}
+EOF
+rm -f "$out"
+HOME=$work/home XDG_CONFIG_HOME=$work/home/.config XDG_STATE_HOME=$work/home/.local/state XDG_CACHE_HOME=$work/cache \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE= \
+    timeout 25 quickshell -p "$work/config" --no-color >"$work/log" 2>&1 </dev/null
+grep -E 'RENDER_ERROR' "$work/log" | sed 's/^.*RENDER_ERROR /error: /'
+grep -E "^ *(WARN|ERROR)" "$work/log" | grep -F "$(dirname "$file")" | sort -u | head -20
+[[ -s $out ]] || { echo "nothing was drawn"; tail -5 "$work/log"; exit 1; }
+echo "$out $(grep -oE 'RENDER_SAVED [0-9x]+' "$work/log" | cut -d' ' -f2) (drawn at ${scale}x)"
