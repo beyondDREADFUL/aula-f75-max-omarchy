@@ -287,10 +287,18 @@ class Transitions(unittest.TestCase):
     def test_every_key_starts_old_and_ends_new(self):
         from aula_f75 import transition
         old, new = (255, 0, 0), (0, 0, 255)
-        for style in ("fade", "wave", "explode"):
-            for s in KEY_SLOTS:
-                self.assertEqual(transition.mix(style, s, 0.0, old, new), old)
-                self.assertEqual(transition.mix(style, s, 1.0, old, new), new)
+        for start in (None, 0.0, 0.4, 1.0):
+            self.assertEqual(transition.mix(start, 0.0, old, new), old)
+            self.assertEqual(transition.mix(start, 1.0, old, new), new)
+
+    def test_a_wave_follows_the_path_it_is_given(self):
+        from aula_f75 import transition
+        path = {s: transition.POS[s][0] / 5 for s in KEY_SLOTS}       # from the top down
+        self.assertEqual(transition.delays("wave", path), path)
+        self.assertEqual(transition.delays("wave")[1], 0.0)
+        self.assertNotEqual(transition.delays("explode", path), path)
+        for style, way in (("fade", path), ("wave", dict.fromkeys(KEY_SLOTS, 0.0))):
+            self.assertIsNone(transition.delays(style, way))          # all keys together
 
     def test_fast_effect_has_the_normal_framing(self):
         kb = fake(Wired)

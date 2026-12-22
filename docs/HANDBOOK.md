@@ -203,9 +203,11 @@ Live frames are used by the music visualiser (§9) and by colour transitions (§
 
 ### 4.4 Colour transitions
 
-A change from one still look to another over the cable can animate, each key from its own old colour to its own new one: `fade`, `wave` (left
-to right) or `explode` (out from the middle), each key following its grid position with a
-soft edge (`aula_f75/transition.py`). The order was found by trying the alternatives
+A change from one still look to another over the cable can animate, each key from its own old colour to its own new one: `fade`,
+`explode` (out from the middle) or `wave`, which follows the new look: `looks.sweep` gives every key
+its place along the look's own fade, or area by area, largest first, for a look of areas; one colour
+has no direction and fades. The front has a soft edge (`aula_f75/transition.py`; `ui/Looks.js` draws
+the same in the panel, and `tests/test_panel.py` compares the two). The order was found by trying the alternatives
 (**seen**):
 
 1. One live frame in the old colour, so the keyboard shows live frames.
@@ -220,6 +222,28 @@ flashed the new colour at the start. The keys still go dark for a moment as the 
 starts, with or without the page-0 read; this looks like the firmware switching to live
 frames and has not been avoided. A look sent by the panel's editor, and any change of 8 keys or
 fewer, is therefore written without animation.
+
+### 4.5 What the effects look like
+
+The LED table (§3.3) follows a running effect, so it was read over and over while each one ran
+(**read**, white, level 5; 3 reads a second for all keys, 7 for the F row alone). `ui/Motions.js`
+draws the panel's previews from these numbers; replayed against the recordings the mean error is
+1-6 % of full light, most of it from the clock drifting over ten seconds.
+
+- One speed scale fits all: 1, 0.86, 0.72, 0.58, 0.44, 0.29 times the time at speed 0.
+- **Waves** (scrolling, outward, rolling, rotating): all keys dim to 10 % and back; a cycle takes
+  3.0 s (scrolling, outward) or 2.4 s at speed 0. Under the rainbow they keep full light and only
+  the hue moves.
+- **Trails** (tilt, falling, shuttle, flowing, pulsating): a key is lit fully at its step of a
+  6, 7, 17, 83 or 14 step cycle and loses 257 % a second, at every speed. The rainbow gives each
+  hit a colour of its own.
+- breath: 9.5 s at speed 0, light = x^1.75. glittering: every key fades straight down over 23.5 s
+  and starts again. colourful and spectrum turn through the hues and ignore the colour.
+- **Reactive**: single-on lights the key for 3 s, single-off puts it out for 3 s; explode runs along
+  the row of the key only, ripples in a diamond, launch sends two lines one key wide to the sides.
+  They were recorded with one key (G); how they lean from row to row for other keys is a guess, as is
+  the speed scale for launch, single-on and single-off.
+- Not recorded: `direction = 1`.
 
 ---
 

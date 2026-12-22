@@ -38,12 +38,19 @@ Every step shows on the keys at once. **Undo** takes back a step, **Cancel** all
 **Save to yours** keeps the look under a name; an existing name is replaced. Esc, or closing the
 panel, keeps the work as "Not saved".
 
+## Previews
+
+Point at a look, a motion, a way to change or a kind of bars, and the drawn keyboard plays it. The
+arrows do it in the gallery. The keys change only when you click. Motions are drawn from recordings
+of the keyboard; the ones that react to typing get made-up key presses, and the music bars move by
+themselves rather than to your sound. With reduced motion on, previews are still pictures.
+
 ## Motion
 
 The firmware's own effects, their speed, and its rainbow. An effect can show only one colour, so
 the keys take the look's main colour; **Still** brings the look back. For still looks over the
-cable, "Going from one look to the next" picks how the keys change: at once, a fade, a wave or a
-burst. Small edits are never animated, because the animation begins with a short dark moment
+cable, "Going from one look to the next" picks how the keys change: like the look (a fade that runs
+down comes in from the top, one that runs out comes from the middle), a fade, a burst, or at once. Small edits are never animated, because the animation begins with a short dark moment
 ([HANDBOOK.md](HANDBOOK.md) §4.4).
 
 ## Music

@@ -299,6 +299,13 @@ class Animated(OnKeys):
         self.assertEqual(self.do("look", "sunset")[:3], ["frame", "fast table", "fast custom"])
         self.assertEqual(self.do("look", "theme")[:2], ["frame", "fast static"])
 
+    def test_the_change_runs_along_the_new_look(self):
+        self.do("apply")
+        for look in ("sunset", "candy", "duo"):
+            with mock.patch("theme.controller.transition.run") as run:
+                self.do("look", look)
+            self.assertEqual(run.call_args.args[-1], looks.sweep(looks.clean(looks.BUILTIN[look][1])))
+
     def test_a_rejected_table_is_written_plainly(self):
         self.do("apply")
         self.kb.fail_fast = True

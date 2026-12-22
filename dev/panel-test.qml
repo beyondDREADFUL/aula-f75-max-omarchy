@@ -49,8 +49,75 @@ Item {
     return Math.max(Math.abs(x[0] - y[0]), Math.abs(x[1] - y[1]), Math.abs(x[2] - y[2]))
   }
   function worst(a, b) { return Math.max.apply(null, a.map(function(c, i) { return off(c, b[i]) })) }
+  function at(item) { if (!item) { out.push("NOT FOUND"); return } ev.mouseMove(item, item.width / 2, item.height / 2, 0, Qt.NoButton, Qt.NoModifier) }
+  function off_() { ev.mouseMove(panel, 300, 40, 0, Qt.NoButton, Qt.NoModifier) }
+  function until(test, ms) { for (var n = 0; n < ms && !test(); n += 20) clock.wait(20); return test() }
+  function drawn(keys) { return worst(board().colors, keys) <= 1 }
+  function look(id) { return panel.looks.find(function(l) { return l.id === id }) }
+
+  function previews() {
+    reset("zones"); off_(); clock.wait(200)
+    at(named("Sunset"))
+    check("pointing at a look previews it", until(function() { return panel.previewing }, 600) && panel.title === "Sunset" && panel.lookId === "layers", [panel.title, panel.lookId])
+    clock.wait(450)
+    var half = board().colors, sunset = look("sunset").keys, layers = t.fixtures.zones.keys
+    check("from the top down", off(half[0], sunset[0]) <= 1 && off(half[69], layers[69]) <= 1, [half[0], sunset[0], half[69], layers[69]])
+    check("and all of it", until(function() { return drawn(sunset) }, 1500), board().colors[69])
+    check("without sending anything", sent.length === 0, sent)
+    off_()
+    check("moving away brings the look back", until(function() { return !panel.previewing && drawn(layers) }, 1200) && panel.title === "Layers", panel.title)
+    at(named("Sunset")); clock.wait(40); off_(); clock.wait(300)
+    check("passing over one shows nothing", drawn(layers) && !panel.previewing, panel.title)
+    at(named("Sunset")); until(function() { return drawn(sunset) }, 2000); click(named("Sunset"))
+    check("a click after the preview sends it once, without starting over", is([["look", "sunset"]]) && drawn(sunset) && !panel.previewing, sent)
+    off_(); clock.wait(400)
+    check("and it stays", drawn(sunset) && panel.title === "Sunset", panel.title)
+
+    reset("zones"); panel.moveCursor(1, 0); panel.moveCursor(1, 0)
+    check("the keyboard's cursor previews too", until(function() { return panel.previewing }, 600) && panel.title === "Two-tone" && sent.length === 0, [panel.title, sent])
+    reset("zones"); click(named("motion")); at(named("Rolling"))
+    until(function() { return panel.previewing }, 600)
+    var a = board().colors; clock.wait(200); var b = board().colors
+    check("a motion moves under the pointer", panel.title === "Rolling" && worst(a, b) > 20 && sent.length === 0, [panel.title, worst(a, b), sent])
+    at(named("Ripples")); clock.wait(300)
+    check("one that waits for a press says so", panel.title === "Ripples" && panel.line.indexOf("made-up") > 0, panel.line)
+    off_(); until(function() { return !panel.previewing }, 600); clock.wait(400); a = board().colors; clock.wait(200)
+    check("then the drawing rests", worst(a, board().colors) === 0 && !player().running, worst(a, board().colors))
+    reset("breath"); a = board().colors; clock.wait(900)
+    check("the motion on the keys runs in the drawing", worst(a, board().colors) > 5, worst(a, board().colors))
+    panel.live = false; clock.wait(60); a = board().colors; clock.wait(200)
+    check("but not in a closed panel", worst(a, board().colors) === 0 && !player().running, player().running)
+    panel.live = true
+    reset("wireless"); at(named("Sunset")); until(function() { return panel.previewing }, 600); clock.wait(30)
+    check("over the dongle a look comes at once", drawn(look("sunset").keys), board().colors[79])
+    reset("zones"); at(named("Sunset")); clock.wait(20); panel.edit(); clock.wait(300)
+    check("no preview while painting", !panel.previewing && drawn(layers), panel.title)
+
+    reset("zones"); click(named("music")); at(named("Level")); until(function() { return panel.previewing }, 600)
+    a = board().colors; clock.wait(300)
+    check("the bars move", panel.title === "Music" && worst(a, board().colors) > 50 && sent.length === 0, sent)
+    off_(); clock.wait(300)
+    click(named("Music on the keys"))
+    check("the whole music row is the switch", is([["music", "start", "--bars", "rainbow", "--background", "off"]]), sent)
+    reset("music"); clock.wait(30)
+    check("a tab says what runs", !!named("On"), "")
+    reset("zones")
+    check("and nothing when nothing does", !named("On") && !named("off") && !named("still"), "")
+  }
+  function player() { return walk({ visible: true, children: panel.children }, function(i) { return i.scene !== undefined && i.seconds !== undefined }) }
+
   function engine() {
     var bad = []
+    var z = fixtures.zones
+    ;[["wave", 0.3], ["wave", 0.7], ["fade", 0.4], ["explode", 0.5]].forEach(function(w, n) {
+      var d = worst(Looks.between(z.looks[0].keys, z.looks[7].keys, Looks.delays(w[0], z.looks[7].look), w[1]), z.between[n])
+      if (d > 2) bad.push(w.join() + " " + d)
+    })
+    for (var g in fixtures) fixtures[g].looks.forEach(function(l) {
+      if (Looks.sweep(l.look).some(function(v, i) { return Math.abs(v - fixtures[g].sweeps[l.id][i]) > 1e-6 })) bad.push(g + "/" + l.id + " sweep")
+    })
+    check("the same transitions as aula_f75/transition.py", bad.length === 0, bad)
+    bad = []
     for (var f in fixtures) {
       var s = fixtures[f]
       s.looks.concat([s]).forEach(function(l) {
@@ -188,6 +255,7 @@ Item {
       panel.back(); answer("my-desk"); panel.renaming = true; settle(); was = panel.typing
       ev.keyClick(Qt.Key_Escape, Qt.NoModifier, 0)
       check("Escape stops renaming", was && !panel.typing, [was, panel.typing])
+      previews()
       engine()
       log.text = out.join("\n")
       out.forEach(function(line) { console.log("PANEL_TEST " + line) })

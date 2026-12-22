@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-22 (3.1.0: previews)
+- **Point at a look, a motion or music bars and the drawn keyboard plays it**, before anything is
+  sent to the keys. The arrows do the same in the gallery.
+- The keyboard's motions are drawn as it really does them: each was recorded from its live light
+  table. The five that wait for a key press are shown with made-up ones.
+- **A change runs the way the new look does**: Sunset from the top down, Ocean across the corner,
+  Aurora from the left, Candy out from the middle. Looks made of areas change one area after the
+  other, and one colour fades in. This is what `transition = "wave"` means now.
+- Looks, Motion and Music are separate buttons that light up as a whole. "Music off" is gone; a
+  badge shows what is running, while it runs. The music switch says what it does, and its whole
+  row works.
+- Colourful and Spectrum no longer say "in one colour": they always show every colour.
+
 ## 2026-12-22 (3.0.0: looks)
 - **A colour for every key.** Twelve looks come with it: six made of the theme's colours, which
   change with the theme, and six that are the same on every theme. Paint keys, groups or the whole

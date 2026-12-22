@@ -3,8 +3,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Looks.js" as Looks
+import "Motions.js" as Motions
 
-// Motion by name, since the real keys show it as you click; its colour by picture.
+// Motion by name, played on the drawn keyboard as you point at it; its colour by picture.
 Column {
   id: root
 
@@ -23,14 +24,16 @@ Column {
   signal speedPicked(int speed)
   signal rainbowPicked(bool on)
   signal transitionPicked(string style)
+  signal looked(var what, bool on)      // {effect} | {rainbow} | {style}: the pointer came onto it, or left it
 
   readonly property bool still: effect === "static"
+  readonly property bool many: Motions.MANY.indexOf(effect) >= 0
   spacing: Style.space(20)
 
   Column {
     width: parent.width
     spacing: Style.space(7)
-    Label { text: "Click one and the keys show it."; quiet: true; font.pixelSize: Style.font.bodySmall }
+    Label { text: "Point at one to see it above. Click it to put it on the keys."; quiet: true; font.pixelSize: Style.font.bodySmall }
     Grid {
       columns: 5
       width: parent.width
@@ -47,6 +50,7 @@ Column {
           foreground: Commons.Color.popups.text
           verticalPadding: Style.space(5)
           onClicked: root.effectPicked(modelData)
+          onHovered: function(on) { root.looked({ effect: modelData }, on) }
         }
       }
     }
@@ -58,19 +62,23 @@ Column {
       width: parent.width / 2
       spacing: Style.space(8)
       PanelSectionHeader { text: "Colour"; foreground: Commons.Color.popups.text; fontFamily: Style.font.family }
+      Label { visible: root.many; quiet: true; text: "This one always runs through every colour." }
       Row {
+        visible: !root.many
         spacing: Style.space(16)
         Tile {
           colors: root.still ? root.lookKeys : Looks.fill(root.mainColour)
           name: root.still ? root.lookName : "One colour"
           selected: !root.rainbow
           onClicked: root.rainbowPicked(false)
+          onHoveredChanged: root.looked({ rainbow: false }, hovered)
         }
         Tile {
           colors: Looks.rainbow()
           name: "Rainbow"
           selected: root.rainbow
           onClicked: root.rainbowPicked(true)
+          onHoveredChanged: root.looked({ rainbow: true }, hovered)
         }
       }
     }
@@ -92,10 +100,12 @@ Column {
       ButtonGroup {
         visible: root.still && root.wired
         foreground: Commons.Color.popups.text
-        options: [{ value: "none", label: "At once" }, { value: "fade", label: "Fade" },
-                  { value: "wave", label: "Wave" }, { value: "explode", label: "Burst" }]
+        readonly property var styles: ["wave", "fade", "explode", "none"]
+        options: [{ value: "wave", label: "Like the look" }, { value: "fade", label: "Fade" },
+                  { value: "explode", label: "Burst" }, { value: "none", label: "At once" }]
         value: root.transition
         onChanged: function(v) { root.transitionPicked(v) }
+        onHovered: function(i, on) { root.looked({ style: styles[i] }, on) }
       }
       Label { visible: root.still && !root.wired; quiet: true; text: "At once. Sweeps need the cable." }
     }

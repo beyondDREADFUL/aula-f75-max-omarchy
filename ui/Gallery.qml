@@ -18,6 +18,7 @@ Flickable {
   property int cursorIndex: 0
 
   signal picked(var entry)
+  signal looked(var entry, bool on)     // the pointer or the cursor came onto it, or left it
   signal makeOwn()
 
   readonly property int columns: 6
@@ -41,7 +42,7 @@ Flickable {
   }
 
   function moveCursor(dx, dy) {
-    if (cursorSection < 0) { cursorSection = 0; cursorIndex = 0; return }
+    if (cursorSection < 0) { cursorSection = 0; cursorIndex = 0; looked(sections[0].entries[0], true); return }
     var list = sections[cursorSection].entries
     if (dx !== 0) cursorIndex = Math.max(0, Math.min(list.length - 1, cursorIndex + dx))
     if (dy !== 0) {
@@ -54,6 +55,7 @@ Flickable {
           break
         }
     }
+    looked(sections[cursorSection].entries[cursorIndex], true)
     contentY = Math.max(0, Math.min(contentHeight - height, cursorSection * (contentHeight / 3) - Style.space(20)))
   }
   function activateCursor() {
@@ -120,6 +122,7 @@ Flickable {
               kept: current && root.hidden
               hasCursor: root.cursorSection === section.index && root.cursorIndex === index
               onClicked: root.picked(modelData)
+              onHoveredChanged: root.looked(modelData, hovered)
             }
           }
 

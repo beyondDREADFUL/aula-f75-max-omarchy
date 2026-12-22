@@ -232,3 +232,30 @@ def render(look: dict, theme: dict[str, RGB]) -> dict[int, RGB]:
     for name, value in look.get("keys", {}).items():
         out[KEYS[name][0]] = _resolve(value, theme)
     return out
+
+
+def sweep(look: dict) -> dict[int, float]:
+    """{LED slot: 0..1}: when each key changes as this look comes on, so that the change runs
+    the way the look does. A fade runs along itself: Sunset from the top down, Candy out from the
+    middle. Where the look has areas of one colour, they follow each other, the largest first,
+    each growing out from the middle of the keyboard. One colour everywhere: all 0."""
+    if look["kind"] == "gradient":
+        return _spread({slot: _along(look["direction"], slot) for slot, _ in KEYS.values()})
+    areas: dict[str, list[int]] = {}
+    for group, names in GROUPS.items():
+        for name in names:
+            value = look.get("keys", {}).get(name) or (
+                look["color"] if look["kind"] == "solid" else look["zones"][group])
+            areas.setdefault(value, []).append(KEYS[name][0])
+    if len(areas) == 1:
+        return dict.fromkeys(next(iter(areas.values())), 0.0)
+    # of equally large areas, the one that has the first key goes first
+    order = sorted(areas.values(), key=lambda slots: (-len(slots), min(slots)))
+    return {slot: (i + at) / len(order) for i, slots in enumerate(order)
+            for slot, at in _spread({s: _along("out", s) for s in slots}).items()}
+
+
+def _spread(values: dict[int, float]) -> dict[int, float]:
+    """The same, stretched to go from 0 to 1."""
+    low, high = min(values.values()), max(values.values())
+    return {k: (v - low) / (high - low) if high > low else 0.0 for k, v in values.items()}

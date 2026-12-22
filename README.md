@@ -10,7 +10,7 @@ Your **AULA F75 Max** in the colours of your [Omarchy](https://omarchy.org) them
 
 - **Looks.** A colour for every key: all in one, by groups of keys, fading across the board, or painted by hand. Pick one of the twelve that come with it, or make and save your own.
 - **Your theme on the keys.** Looks made of theme colours change with the theme, at every theme change, login and plug-in, adjusted to look right on the LEDs. Looks in your own colours stay as they are.
-- **A bar widget.** A picture of your keyboard as it is lit, the looks, a colour picker you paint with, brightness, the firmware's effects and the music visualiser, in one panel.
+- **A bar widget.** A picture of your keyboard as it is lit, the looks, a colour picker you paint with, brightness, the firmware's effects and the music visualiser, in one panel. Point at a look or an effect to see it play before the keys change.
 - **Music visualiser.** Spectrum bars from your system sound, in the bar colour and background you pick.
 - **`f75ctl`**, a command line for the rest: per-key colours, key remaps and macros, the LCD clock and images, sleep and debounce, resets and the battery level.
 - **Nothing runs while idle.** No daemon and no polling: the keyboard keeps its colour, and a theme change costs about 0.1 s of CPU.
@@ -48,7 +48,7 @@ A keyboard icon in the bar: **left-click** opens the panel, **right-click** retu
 |---|---|
 | Top | what the keys show, the connection and, over 2.4G, the battery; the keyboard drawn as it is lit. Click it to change the look |
 | Looks | the looks that change with the theme, the ones that are the same on every theme, and yours |
-| Motion | the firmware's effects, their speed and the rainbow, and how one still look turns into the next over the cable. An effect shows only one colour; the look comes back with **Still** |
+| Motion | the firmware's effects, their speed and the rainbow, and how one still look turns into the next over the cable (by itself the way the new look runs: Sunset from the top, Candy from the middle). An effect shows only one colour; the look comes back with **Still** |
 | Music | the visualiser switch (USB cable only), the bars and what shows behind them |
 | **Change this look** | paint single keys, groups or the whole keyboard, or fade between colours, with the theme's colours, fixed ones, or any colour from the field or as a hex code. Save it under a name to keep it |
 

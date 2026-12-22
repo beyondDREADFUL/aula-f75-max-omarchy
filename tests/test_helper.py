@@ -62,7 +62,7 @@ class Contract(Helper):
             cfg.save_look(want["look"], want["lookId"])
             cfg.update_state(brightness=want["brightness"])
             got = self.ask("status")
-            self.assertEqual(set(got), set(want))
+            self.assertEqual(set(got), set(want) | {"transitionTime"})      # added in 3.1
             for field in want:
                 self.assertEqual(got[field], want[field], (name, field))
 

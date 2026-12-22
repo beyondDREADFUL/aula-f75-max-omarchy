@@ -385,6 +385,7 @@ class _Plan:
         still = config["effect"] == "static" and not config["rainbow"]
         self.keys = look.keys if still else None
         self.pattern = still and look.pattern
+        self.sweep = looks.sweep(look.look)     # which way a change to it runs
         self.target = look.keys[KEY_SLOTS[0]] if still and not look.pattern else look.main
         self.accent, self.source = look.accent, look.source
         self.summary = (f"theme={self.theme} accent={hexstr(self.accent)} ({self.source}) "
@@ -486,7 +487,7 @@ def _write(args, kb, plan, brightness) -> str:
     # a new look, but not at every stroke of a brush, so edits are written without animation.
     if changed > FEW_KEYS and not args.edit and kb.transport == "wired":
         transition.run(kb, old, plan.keys, effect, config["transition"],
-                       config["transition_time"])
+                       config["transition_time"], plan.sweep)
     elif plan.pattern and _holds_table(args, kb, plan):
         kb.light(effect)
     else:

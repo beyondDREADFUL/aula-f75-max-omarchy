@@ -17,6 +17,7 @@ Item {
   property real room: Style.space(100)
 
   signal clicked()
+  readonly property alias hovered: mouse.containsMouse
 
   implicitWidth: mini.implicitWidth
   implicitHeight: mini.implicitHeight + Style.space(5) + label.implicitHeight

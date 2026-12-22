@@ -40,8 +40,11 @@ Rectangle {
   border.width: 1
   border.color: Util.alpha(Commons.Color.popups.text, 0.22)
 
-  function light(i) {
-    return Qt.color(lit && colors[i] ? "#" + String(colors[i]).replace("#", "") : "#000000")
+  readonly property var lights: {        // read once per frame, not once per part of a key
+    var out = [], dark = Qt.color("#000000")
+    for (var i = 0; i < Board.KEYS.length; i++)
+      out.push(lit && colors[i] ? Qt.color("#" + String(colors[i]).replace("#", "")) : dark)
+    return out
   }
 
   // light added to a dark surface
@@ -70,7 +73,7 @@ Rectangle {
         width: root.at(key.x + key.w) - root.at(key.x) + 2 * spread
         height: root.at(key.y + key.h) - root.at(key.y) + 2 * spread
         radius: Style.space(4) + spread
-        color: Util.alpha(root.light(index % Board.KEYS.length), 0.02 + 0.022 * root.level)
+        color: Util.alpha(root.lights[index % Board.KEYS.length], 0.02 + 0.022 * root.level)
       }
     }
 
@@ -80,7 +83,7 @@ Rectangle {
         id: key
         required property var modelData
         required property int index
-        readonly property color light: root.light(index)
+        readonly property color light: root.lights[index]
         // white light turns the whole cap pale, a colour only tints it
         readonly property real pale: Math.min(light.r, light.g, light.b) * strength
         readonly property real strength: Math.max(light.r, light.g, light.b)

@@ -242,6 +242,7 @@ Panel {
             busy: root.busy ? "busy" : ""
             error: root.error
             battery: root.battery
+            live: root.opened
             onRun: function(args) { root.run(args) }
             onTypingChanged: if (!typing && root.opened) keys.forceActiveFocus()
           }

@@ -103,6 +103,55 @@ function render(look, roles) {
   })
 }
 
+// ---- going from one look to the next: aula_f75/transition.py and sweep() in theme/looks.py ----
+
+var EDGE = 0.25                          // the soft edge of a sweep, as a share of it
+var FEW = 8                              // a change of no more keys than this is not animated
+
+function spread(values) {                // stretched to go from 0 to 1
+  var low = Math.min.apply(null, values), high = Math.max.apply(null, values)
+  return values.map(function(v) { return high > low ? (v - low) / (high - low) : 0 })
+}
+
+// When each key changes (0..1) as this look comes on, so the change runs the way the look does.
+function sweep(look) {
+  if (look.kind === "gradient") return spread(Keys.KEYS.map(function(k) { return along(look.direction, k) }))
+  var keys = painted(look), areas = {}
+  Keys.KEYS.forEach(function(k, i) {
+    var value = keys[k.name] || (look.kind === "solid" ? look.color : look.zones[k.group] || "accent")
+    ;(areas[value] = areas[value] || []).push(i)
+  })
+  var order = Object.keys(areas).map(function(v) { return areas[v] })
+    .sort(function(a, b) { return b.length - a.length || a[0] - b[0] })
+  var out = Keys.KEYS.map(function() { return 0 })
+  if (order.length > 1) order.forEach(function(slots, n) {
+    spread(slots.map(function(i) { return along("out", Keys.KEYS[i]) }))
+      .forEach(function(at, j) { out[slots[j]] = (n + at) / order.length })
+  })
+  return out
+}
+
+// The delays of a transition style, or null when all keys change together.
+function delays(style, look) {
+  if (style === "explode") return Keys.KEYS.map(function(k) {
+    return Math.sqrt(Math.pow((k.col - 7) / 7, 2) + Math.pow((k.row - 2.5) / 2.5, 2)) / Math.SQRT2
+  })
+  var path = style === "wave" && look ? sweep(look) : null
+  return path && !uniform(path) ? path : null
+}
+
+function between(from, to, starts, t) {  // the 80 colours at t (0..1) of the way
+  return to.map(function(colour, i) {
+    if (from[i] === colour) return colour
+    var k = Math.min(1, Math.max(0, starts ? (t * (1 + EDGE) - starts[i]) / EDGE : t))
+    k = k * k * (3 - 2 * k)
+    var a = rgb(from[i]), b = rgb(colour)
+    return hex(a.map(function(v, c) { return v + (b[c] - v) * k }))
+  })
+}
+
+function differing(a, b) { return a.filter(function(c, i) { return rgb(c).join() !== rgb(b[i]).join() }).length }
+
 function fill(colour) { return Keys.KEYS.map(function() { return colour }) }
 function uniform(keys) { return keys.every(function(c) { return c === keys[0] }) }
 
@@ -121,19 +170,28 @@ function rainbow() {
 
 // One frame of aula_f75/music.py's bars, with levels that show every row of the scheme.
 var LEVELS = [0.35, 0.8, 0.95, 0.7, 0.5, 0.62, 0.9, 0.75, 0.4, 0.3, 0.55, 0.7, 0.45, 0.25, 0.15]
-function barColour(scheme, row, col) {
+function barColour(scheme, row, col, t) {
   if (scheme === "green-yellow-red") return ["#FF0000", "#FF7800", "#FFDC00", "#A0FF00", "#00FF00", "#00FF00"][row]
   if (scheme === "rainbow") return hsv(col / 15 * 0.8)
   if (scheme === "reverse-rainbow") return hsv(0.8 - col / 15 * 0.8)
   if (scheme === "gradient") { var f = (5 - row) / 5; return hex([255 * f, 255 * (1 - f), 255]) }
-  if (scheme === "spectrum-cycle") return "#FF0000"
+  if (scheme === "spectrum-cycle") return hsv(t / 10)
   return SOLID[scheme] || "#FFFFFF"
 }
-function bars(scheme, background, main) {
+// levels: how loud each column is, 0..1; t: seconds, for the colours that cycle.
+function bars(scheme, background, main, levels, t) {
+  levels = levels || LEVELS
   var bg = background === "off" ? "#000000" : background === "theme" ? main
-    : background === "spectrum-cycle" ? "#FF0000" : SOLID[background] || "#000000"
+    : background === "spectrum-cycle" ? hsv((t || 0) / 10) : SOLID[background] || "#000000"
   return Keys.KEYS.map(function(k) {
-    return 6 - k.row <= LEVELS[k.col] * 6 + 0.5 ? barColour(scheme, k.row, k.col) : bg
+    return 6 - k.row <= levels[k.col] * 6 + 0.5 ? barColour(scheme, k.row, k.col, t || 0) : bg
+  })
+}
+// Levels that move like music.
+function madeUp(t) {
+  return LEVELS.map(function(top, c) {
+    var beat = Math.pow(1 - (t * 1.9) % 1, 1.5), sway = 0.5 + 0.5 * Math.sin(t * (2.1 + (c * 7 % 5) * 0.6) + c * 1.7)
+    return Math.max(0.05, Math.min(1, top * (0.25 + 0.55 * sway) + (c < 5 ? 0.4 : 0.15) * beat))
   })
 }
 

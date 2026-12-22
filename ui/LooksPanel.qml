@@ -4,8 +4,10 @@ import qs.Commons as Commons
 import qs.Ui
 import "Keys.js" as Board
 import "Looks.js" as Looks
+import "Motions.js" as Motions
 
-// Pick a look by seeing it: the keyboard as it is now, and every other look under it.
+// Pick a look by seeing it: the keyboard as it is now, and every other look under it. What the
+// pointer is on plays on the drawn keyboard first, and nothing is sent until it is clicked.
 Item {
   id: root
 
@@ -13,6 +15,7 @@ Item {
   property string busy: ""
   property string error: ""
   property int battery: -1               // percent over 2.4 GHz, -1 unknown
+  property bool live: true               // the panel is open
   signal run(var args)
 
   // Where to start; a render sets these.
@@ -28,6 +31,7 @@ Item {
   function closed() {
     done()
     renaming = false; deleting = false
+    dwell.stop(); peek = null
     if (!music.on) shelf = "looks"
   }
 
@@ -78,11 +82,93 @@ Item {
     : effect !== "static" ? Looks.fill(shown.main)
     : shown.keys || []
 
+  // ---- what the drawn keyboard plays ----
+
+  property var peek: null                // under the pointer: {item} or what a shelf says
+  property var aim: null
+  property bool leaving: false           // just off a preview: a short way back
+  property bool sweeps: true             // false after a look sent as it is, which comes at once
+  readonly property bool resting: effect === "static" && !rainbow
+  readonly property string style: wired && resting ? shown.transition || "none" : "none"
+
+  // on: the pointer came onto it, else it left. The next thing can report first, and leaving
+  // the one before must not end its preview.
+  function lookAt(what, on) {
+    if (!on && what && (!aim || nameOf(aim) !== nameOf(what))) return
+    aim = on ? what : null
+    dwell.restart()
+  }
+  function nameOf(what) { return what.item ? "look " + what.item.id : JSON.stringify(what) }
+  Timer {
+    id: dwell                            // passing over a tile on the way to another shows nothing
+    interval: root.aim ? 110 : 160
+    onTriggered: {
+      if (root.peek && !root.aim) { root.leaving = true; back.restart() }
+      root.peek = root.aim
+    }
+  }
+  Timer { id: back; interval: 350; onTriggered: root.leaving = false }
+  onEditingChanged: { dwell.stop(); peek = null }
+  onShelfChanged: { dwell.stop(); peek = null }
+
+  function sceneOf(look, keys, main, effect, rainbow, speed, style) {
+    if (effect !== "static") return { motion: effect, speed: speed, colour: main, rainbow: rainbow }
+    if (rainbow) return { keys: Looks.rainbow() }
+    return { keys: keys, look: look, style: style }
+  }
+  function barScene(bars, background) { return { bars: bars, background: background, colour: shown.main || "#000000" } }
+
+  readonly property var sceneNow: editing && work ? { keys: keysNow }
+    : music.on ? barScene(music.bars, music.background)
+    : sceneOf(look, shown.keys || [], shown.main || "#000000", effect, rainbow, shown.speed,
+              leaving ? "fade" : sweeps && lookId !== "" ? style : "none")
+
+  readonly property var scene: {
+    var p = peek
+    if (!p || editing || !connected) return sceneNow
+    if (p.item) {                        // the same rules as pick()
+      var i = p.item, moves = i.effect ? i.effect : Looks.uniform(i.keys) ? effect : "static"
+      return sceneOf(i.look, i.keys, Looks.mainColour(i.look, roles), moves, i.rainbow === true,
+                     i.speed >= 0 ? i.speed : shown.speed, i.id === "" ? "none" : style)
+    }
+    if (p.effect !== undefined) return sceneOf(look, shown.keys, shown.main, p.effect, rainbow, shown.speed, "none")
+    if (p.rainbow !== undefined) return sceneOf(look, shown.keys, shown.main, effect, p.rainbow, shown.speed, "none")
+    if (p.style !== undefined) {         // the way in, shown with a look that has a direction
+      var demo = looks.find(function(l) { return l.id === (root.lookId === "sunset" ? "candy" : "sunset") })
+      return demo ? { keys: demo.keys, look: demo.look, style: p.style, start: shown.keys } : sceneNow
+    }
+    return barScene(p.bars || music.bars, p.background || music.background)
+  }
+  readonly property bool previewing: peek !== null && !editing && JSON.stringify([scene.keys, scene.motion, scene.rainbow, scene.bars, scene.background, scene.start])
+    !== JSON.stringify([sceneNow.keys, sceneNow.motion, sceneNow.rainbow, sceneNow.bars, sceneNow.background, sceneNow.start])
+
+  Player {
+    id: player
+    live: root.live && root.connected
+    scene: root.scene
+    seconds: root.leaving ? 0.25 : root.shown.transitionTime || 1
+  }
+
+  readonly property string motionName: Looks.label(effect) + (Motions.MANY.indexOf(effect) >= 0 ? "" : rainbow ? " in rainbow" : hidden ? " in one colour" : "")
+  readonly property string peekTitle: !peek ? ""
+    : peek.item ? peek.item.name
+    : peek.effect !== undefined ? Looks.label(peek.effect)
+    : peek.rainbow !== undefined ? (peek.rainbow ? "Rainbow" : resting || effect === "static" ? quotedName : "One colour")
+    : peek.style !== undefined ? "Going to “" + (lookId === "sunset" ? "Candy" : "Sunset") + "”"
+    : "Music"
+  readonly property string peekLine: !peek ? ""
+    : peek.effect !== undefined && Motions.TAPPED.indexOf(peek.effect) >= 0 ? "Preview with made-up key presses. It reacts to yours. Click to use it."
+    : peek.style === "wave" ? "Preview. A change runs the way the new look does."
+    : peek.style !== undefined ? "Preview of how one look turns into the next."
+    : "Preview. Click to put it on the keys."
+  readonly property string quotedName: lookId === "" ? "Your look" : lookName
+
   readonly property string title: !connected ? "Keyboard not connected"
     : editing ? "Changing " + quoted
+    : previewing ? peekTitle
     : music.on ? "Music"
-    : rainbow ? (effect === "static" ? "Rainbow" : Looks.label(effect) + " in rainbow")
-    : hidden ? Looks.label(effect) + " in one colour"
+    : rainbow && effect === "static" ? "Rainbow"
+    : rainbow || hidden ? motionName
     : lookId === "" ? "Your look" : lookName
   readonly property string quoted: lookId === "" && !(editing && snapshot && snapshot.lookId !== "") ? "your look" : "“" + (editing && snapshot ? snapshot.lookName : lookName) + "”"
   readonly property string line: error !== "" ? capital(error)
@@ -90,9 +176,11 @@ Item {
     : editing ? (tool === "fade" ? "Pick a direction, then a colour for each step."
                  : tool === "all" ? "Pick a colour."
                  : tool === "group" ? "Pick a colour, then click a group of keys." : "Pick a colour, then click or drag over keys.")
+    : previewing ? peekLine
     : music.on ? "Bars follow the sound. " + capital(quoted) + " comes back when it stops."
     : hidden ? capital(quoted) + " is kept, and shows when this is off."
-    : effect === "single-on" ? "Keys light as you press them."
+    : effect === "single-off" ? "Keys go out as you press them."
+    : Motions.TAPPED.indexOf(effect) >= 0 ? "Lights up as you press keys."
     : [Looks.followsTheme(look) ? "Changes with the theme" : "Same on every theme",
        effect !== "static" ? Looks.label(effect) : "", lookId === "" ? "not saved" : ""].filter(String).join(" · ")
 
@@ -125,11 +213,11 @@ Item {
     expect(Object.assign(moves, { look: item.look, lookId: item.id, lookName: item.id === "" ? "" : item.name,
                                   keys: item.keys, main: Looks.mainColour(item.look, roles) }))
     if (item.id === "") sendLook(item.look)
-    else run(["look", item.id])
+    else { sweeps = true; run(["look", item.id]) }
   }
 
   // With an id: this saved or built-in look, without the motion saved with it.
-  function sendLook(value, id) { run(["look", JSON.stringify(value)].concat(id ? [id] : [])) }
+  function sendLook(value, id) { sweeps = false; run(["look", JSON.stringify(value)].concat(id ? [id] : [])) }
 
   function showLook() {                  // out of the motion or rainbow that covers it
     expect({ rainbow: false, effect: Looks.uniform(shown.keys) ? effect : "static" })
@@ -430,7 +518,7 @@ Item {
     Keyboard {
       id: keyboard
       width: parent.width
-      colors: root.keysNow
+      colors: player.colors
       clickable: root.plain
       onClicked: root.edit()
       screenIcon: !root.connected ? "" : root.music.on ? "󰝚" : root.wired ? "󰕓" : "󰖩"
@@ -461,10 +549,10 @@ Item {
       Row {
         visible: !root.editing
         height: parent.height
-        spacing: Style.space(22)
-        Tab { text: "Looks"; value: ""; name: "looks" }
-        Tab { text: "Motion"; value: root.rainbow ? (root.effect === "static" ? "rainbow" : Looks.label(root.effect).toLowerCase() + ", rainbow") : Looks.label(root.effect).toLowerCase(); name: "motion" }
-        Tab { text: "Music"; value: root.music.on ? "on" : root.wired ? "off" : "needs the cable"; name: "music" }
+        spacing: Style.space(6)
+        Tab { text: "Looks"; name: "looks" }
+        Tab { text: "Motion"; badge: root.music.on ? "" : root.effect !== "static" ? Looks.label(root.effect) : root.rainbow ? "Rainbow" : ""; name: "motion" }
+        Tab { text: "Music"; badge: root.music.on ? "On" : ""; name: "music" }
       }
 
       Row {
@@ -511,6 +599,7 @@ Item {
       height: Style.space(274)
       enabled: root.connected
       opacity: enabled ? 1 : 0.45
+      HoverHandler { onHoveredChanged: if (!hovered && root.aim) root.lookAt(null, false) }
 
       Gallery {
         id: gallery
@@ -526,6 +615,7 @@ Item {
         hidden: root.hidden
         unsaved: root.lookId === "" && root.status ? { look: root.look, keys: root.shown.keys } : root.unsaved
         onPicked: function(item) { root.pick(item) }
+        onLooked: function(item, on) { root.lookAt({ item: item }, on) }
         onMakeOwn: root.edit()
       }
       MotionShelf {
@@ -546,6 +636,7 @@ Item {
         onEffectPicked: function(name) { root.setEffect(name) }
         onSpeedPicked: function(n) { root.setSpeed(n) }
         onRainbowPicked: function(on) { root.setRainbow(on) }
+        onLooked: function(what, on) { root.lookAt(what, on) }
         onTransitionPicked: function(style) { root.setTransition(style) }
       }
       MusicShelf {
@@ -560,6 +651,7 @@ Item {
         mainColour: root.shown.main || "#000000"
         onToggled: root.setMusic(!root.music.on, root.music.bars, root.music.background)
         onPicked: function(bars, background) { root.setMusic(true, bars, background) }
+        onLooked: function(what, on) { root.lookAt(what, on) }
       }
       Editor {
         id: editor
@@ -589,26 +681,36 @@ Item {
   // the header's own buttons belong to a look that is really on the keys
   readonly property bool plain: connected && !editing && !music.on && !hidden
 
-  component Tab: Item {
+  // One of the three tabs: a button of its own, all of it lit under the pointer. The badge says
+  // what is running now, and is there only while something is.
+  component Tab: BorderSurface {
     id: tab
     property string text: ""
-    property string value: ""
+    property string badge: ""
     property string name: ""
     readonly property bool current: root.shelf === name
+    readonly property bool hot: tabMouse.containsMouse
     height: parent.height
-    width: words.implicitWidth
+    width: words.implicitWidth + 2 * Style.space(12)
+    radius: Style.cornerRadius
+    color: tabMouse.pressed ? Style.pressedFillFor(Commons.Color.popups.text, Commons.Color.accent)
+      : hot ? Style.hoverFillFor(Commons.Color.popups.text, Commons.Color.accent)
+      : current ? Style.selectedFillFor(Commons.Color.popups.text, Commons.Color.accent) : "transparent"
+    borderSpec: Border.controlSpec(hot ? "hover-cursor" : "normal", Commons.Color.popups.text, Commons.Color.accent)
     Row {
       id: words
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(7)
-      Label { id: tabTitle; text: tab.text; font.bold: tab.current; quiet: !tab.current && !tabMouse.containsMouse }
-      Label { visible: tab.value !== ""; text: tab.value; quiet: true; font.pixelSize: Style.font.bodySmall; anchors.baseline: tabTitle.baseline }
-    }
-    Rectangle {
-      visible: tab.current
-      anchors.bottom: parent.bottom
-      width: parent.width; height: Style.space(2)
-      color: Commons.Color.popups.text
+      anchors.centerIn: parent
+      spacing: Style.space(8)
+      Label { text: tab.text; font.bold: tab.current; quiet: !tab.current && !tab.hot; anchors.verticalCenter: parent.verticalCenter }
+      Rectangle {
+        visible: tab.badge !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        width: badgeText.implicitWidth + Style.space(10)
+        height: Style.space(17)
+        radius: Style.cornerRadius > 0 ? height / 2 : 0
+        color: Commons.Color.popups.text
+        Label { id: badgeText; anchors.centerIn: parent; text: tab.badge; color: Commons.Color.popups.background; font.pixelSize: Style.font.caption; font.bold: true }
+      }
     }
     MouseArea {
       id: tabMouse

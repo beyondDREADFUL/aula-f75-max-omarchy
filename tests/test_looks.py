@@ -31,6 +31,26 @@ class Pure(unittest.TestCase):
                     self.assertTrue(len(rgb) == 3 and all(type(c) is int and 0 <= c <= 255
                                                           for c in rgb), (look_id, target, rgb))
 
+    def test_a_change_runs_the_way_the_look_does(self):
+        def order(look, *names):
+            path = looks.sweep(looks.clean(looks.BUILTIN[look][1]))
+            self.assertEqual((sorted(path), min(path.values())), (KEY_SLOTS, 0.0))
+            self.assertLessEqual(max(path.values()), 1.0)
+            starts = [path[KEYS[n][0]] for n in names]
+            self.assertEqual(starts, sorted(starts), (look, names))
+            self.assertLess(starts[0], starts[-1])
+            return path
+        sunset = order("sunset", "f6", "6", "t", "g", "b", "space")
+        self.assertEqual(sunset[KEYS["esc"][0]], sunset[KEYS["f12"][0]])      # the whole row at once
+        order("aurora", "tab", "q", "t", "p", "backslash", "pageup")
+        order("ocean", "esc", "3", "g", "slash", "right")
+        order("candy", "h", "g", "a", "tab", "esc")
+        order("candy", "h", "k", "enter", "right")
+        order("duo", "h", "a", "f6", "esc")                 # letters and numbers, then the rest
+        order("arena", "h", "tab", "f12", "space", "esc", "w")
+        for look in ("theme", "white"):
+            self.assertEqual(set(looks.sweep(looks.BUILTIN[look][1]).values()), {0.0})
+
     def test_a_solid_theme_look_is_the_accent_itself(self):
         keys = looks.render(looks.DEFAULT, looks.roles((32, 169, 244), []))
         self.assertEqual(set(keys.values()), {(32, 169, 244)})

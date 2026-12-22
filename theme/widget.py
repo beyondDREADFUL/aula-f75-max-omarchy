@@ -72,7 +72,7 @@ def status() -> dict:
         "followsTheme": looks.follows_theme(shown.look),
         "keys": _keys(shown.keys), "main": main,
         "effect": config["effect"], "speed": config["speed"], "rainbow": config["rainbow"],
-        "transition": config["transition"],
+        "transition": config["transition"], "transitionTime": config["transition_time"],
         "brightness": controller.stored_brightness(state, config),
         "devices": sorted(controller.present()),
         "music": _music_status(main, choices),

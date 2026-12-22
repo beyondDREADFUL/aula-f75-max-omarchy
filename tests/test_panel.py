@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from aula_f75 import transition
+from aula_f75.layout import KEY_SLOTS
 from theme import config as cfg
+from theme import looks
+from theme.color import hexstr, parse_color
 from test_helper import PALETTES, REPO, SAVED, Helper
 
 SHELL = Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy")) / "shell"
@@ -23,6 +27,9 @@ CASES = {"zones": ("lumon", "layers", 4), "gradient": ("gruvbox", "sunset", 3),
          "wireless": ("lumon", "duo", 2, "", "wireless"), "offline": ("lumon", "theme", 5, "", ""),
          "latte": ("catppuccin-latte", "layers"), "vantablack": ("vantablack", "layers"),
          "music": ("lumon", "theme")}
+
+
+BETWEEN = [("wave", 0.3), ("wave", 0.7), ("fade", 0.4), ("explode", 0.5)]      # as in panel-test.qml
 
 
 class Panel(Helper):
@@ -47,12 +54,21 @@ class Panel(Helper):
         samples = {name: self.sample(*case) for name, case in CASES.items()}
         with mock.patch("theme.controller.music_pid", return_value=1):
             samples["music"] = self.ask("status")
+        for sample in samples.values():         # the sweeps, for the panel's own to be compared with
+            sample["sweeps"] = {e["id"]: [looks.sweep(e["look"])[s] for s in KEY_SLOTS]
+                                for e in sample["looks"]}
+        ends = (samples["zones"]["looks"][0]["keys"], samples["zones"]["looks"][7]["keys"])
+        old, new = ([parse_color(c) for c in keys] for keys in ends)
+        samples["zones"]["between"] = [
+            [hexstr(transition.mix((transition.delays(style, dict(zip(KEY_SLOTS, samples["zones"]["sweeps"]["sunset"])))
+                                    or {}).get(s), t, a, b)) for s, a, b in zip(KEY_SLOTS, old, new)]
+            for style, t in BETWEEN]
         # dev/render draws with the real Omarchy, not this test's home
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "samples.json"
             path.write_text(json.dumps(samples))
             out = subprocess.run(
-                [REPO / "dev/render", REPO / "dev/panel-test.qml", Path(tmp) / "panel.png", "--wait", "9000",
+                [REPO / "dev/render", REPO / "dev/panel-test.qml", Path(tmp) / "panel.png", "--wait", "20000",
                  "--theme", "tokyo-night", "--set", f"fixtures=@{path}"],
                 capture_output=True, text=True, timeout=60)
         lines = out.stdout.splitlines()
