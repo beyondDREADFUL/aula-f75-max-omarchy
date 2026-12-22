@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-22 (3.1.0: previews)
+- **Point at a look, a motion or music bars and the drawn keyboard plays it**, before anything is
+  sent to the keys. The arrows do the same in the gallery.
+- The keyboard's motions are drawn as it really does them: each was recorded from its live light
+  table, with fades that last as long to the eye as on the keys. The five that wait for a key
+  press are shown with made-up ones.
+- **A change runs the way the new look does**: Sunset from the top down, Ocean across the corner,
+  Aurora from the left, Candy out from the middle. Looks made of areas change one area after the
+  other, and one colour fades in. This is what `transition = "wave"` means now.
+- Looks, Motion and Music are separate buttons that light up as a whole. "Music off" is gone; a
+  badge shows what is running, while it runs. The music switch says what it does, and its whole
+  row works.
+- Colourful and Spectrum no longer say "in one colour": they always show every colour.
+
+## 2026-12-22 (3.0.0: looks)
+- **A colour for every key.** Twelve looks come with it: six made of the theme's colours, which
+  change with the theme, and six that are the same on every theme. Paint keys, groups or the whole
+  keyboard, or fade between colours, and save the result under a name.
+- The panel is new: the keyboard drawn as it is lit, a gallery of looks, and Motion and Music
+  beside it. It can be used from the keyboard, and shows a choice before the keys have changed.
+- **A look stays until you choose another**, which replaces "Keep when the theme changes". A colour
+  you kept becomes your look; one that wasn't kept used to last until the next theme change.
+- An effect shows a look's main colour, and Still brings the look back.
+- Changes over the cable go from each key's old colour to its new one.
+- New commands: `f75ctl theme look`, `looks`, `save-look`, `rename-look`, `delete-look` and
+  `set-speed`; new key bindings `look`, `nextLook`, `previousLook`, `open` and `close`.
+- The widget's helper is one Python process instead of a shell script with several, and answers in
+  about 0.05 s. It no longer needs `jq`.
+
 ## 2026-12-22 (widget on Omarchy 4.5 and later)
 - With several monitors, or after `f75ctl` in a terminal, every copy of the widget shows the
   keyboard's current colour, brightness and effect.

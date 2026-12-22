@@ -111,6 +111,10 @@ def cmd_keycolors(kb, a):
         name, _, col = spec.partition("=")
         colors[KEYS[key(name)][0]] = rgb(col)
     kb.key_colors(lighting.color_table(colors, rgb(a.default)), a.brightness)
+    if not a.dry_run:
+        # the look's table is gone from the keyboard, which its state can't show by itself
+        from theme.config import update_state
+        update_state(table=False)
 
 
 def _write_layer(kb, a, all_macros):
@@ -129,8 +133,8 @@ def cmd_music(kb, a):
                          a.seconds, a.test)
     reload = None
     if a.background == "theme":
-        # the accent controller's colour (theme, override or pin); SIGHUP reads it again,
-        # which the controller sends when the theme changes while music holds the keyboard
+        # the current look's main colour; SIGHUP reads it again, which the controller sends
+        # when the theme or the look changes while music holds the keyboard
         from theme.controller import current_target
 
         def reload(opts):
@@ -167,7 +171,7 @@ def _after_music(a):
     if a.dry_run:
         return          # the two ways below open the real keyboard
     if a.after == "theme":
-        # hand the keyboard back to the theme accent (also applies a theme change that was
+        # hand the keyboard back to the current look (also applies a theme change that was
         # deferred while music held the keyboard). The LED table still holds the last frame at
         # full brightness, so the level can't be read from it.
         from theme.controller import main as theme
@@ -203,8 +207,8 @@ def build_parser():
     p.add_argument("--dongle", action="store_true",
                    help="use the 2.4G dongle even when the cable is connected")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("theme", help="follow the Omarchy theme accent: apply, status, unpin, "
-                   "set-effect, ... (see `f75ctl theme -h`)")
+    sub.add_parser("theme", help="looks in the Omarchy theme's colours: look, looks, "
+                   "apply, status, set-effect, ... (see `f75ctl theme -h`)")
 
     s = sub.add_parser("light", help="set a lighting effect")
     s.add_argument("mode", choices=lighting.MODES)
@@ -254,12 +258,12 @@ def build_parser():
     s.add_argument("--color", choices=music.BAR_COLORS, default="rainbow", help="bar colours")
     s.add_argument("--amplitude", type=int, default=3, choices=range(1, 6), help="sensitivity")
     s.add_argument("--background", type=_background, default="off",
-                   help="off, spectrum-cycle, a colour name, RRGGBB, or theme (the accent "
-                        "controller's colour, followed on SIGHUP)")
+                   help="off, spectrum-cycle, a colour name, RRGGBB, or theme (the "
+                        "current look's main colour, followed on SIGHUP)")
     s.add_argument("--background-brightness", type=_number(int, 0, 100), default=100,
                    metavar="PERCENT")
     s.add_argument("--after", choices=["theme", *lighting.MODES], default="theme",
-                   help="what to show when done (default: the theme accent)")
+                   help="what to show when done (default: the current look)")
     s.set_defaults(fn=cmd_music)
 
     sub.add_parser("battery", help="battery level (2.4G only)").set_defaults(fn=cmd_battery)

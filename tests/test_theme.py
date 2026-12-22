@@ -9,6 +9,7 @@ from unittest import mock
 
 from theme import config as cfg
 from theme import controller
+from theme.color import hexstr, vivid
 from theme.controller import load_config, theme_palette
 from aula_f75.device import Busy, NotFound, Rejected
 
@@ -51,10 +52,14 @@ class StateDir(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         state = Path(self.dir.name)
+        files = {"EFFECT_FILE": "effect.json", "CONFIG_FILE": "missing.toml",
+                 "DEVICES_FILE": "devices", "STATE_FILE": "state.json", "PIN_FILE": "pin.json",
+                 "LOOK_FILE": "look.json", "LOOKS_FILE": "config/looks.json",
+                 "LOG_FILE": "theme.log"}
         patches = [mock.patch.object(cfg, "STATE_DIR", state),
-                   mock.patch.object(cfg, "EFFECT_FILE", state / "effect.json"),
-                   mock.patch.object(cfg, "CONFIG_FILE", state / "missing.toml"),
-                   mock.patch.object(cfg, "DEVICES_FILE", state / "devices")]
+                   # whatever a test forgets to fake, the real keyboard stays closed
+                   mock.patch("aula_f75.hidraw.Device", side_effect=AssertionError("real keyboard")),
+                   *(mock.patch.object(cfg, k, state / v) for k, v in files.items())]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -95,10 +100,7 @@ class NoAccess(StateDir):
         # before the 'aula' group applies, opening the hidraw node fails
         log = Path(self.dir.name) / "theme.log"
         denied = PermissionError(13, "Permission denied", "/dev/hidraw9")
-        with mock.patch.object(cfg, "LOG_FILE", log), \
-                mock.patch.object(cfg, "STATE_FILE", Path(self.dir.name) / "state.json"), \
-                mock.patch.object(cfg, "PIN_FILE", Path(self.dir.name) / "pin.json"), \
-                mock.patch("theme.controller.open_keyboard", side_effect=denied):
+        with mock.patch("theme.controller.open_keyboard", side_effect=denied):
             self.assertEqual(controller.main(["apply", "--color", "#ff0000"]), 1)
         self.assertIn("result=failed ([Errno 13] Permission denied", log.read_text())
 
@@ -114,10 +116,7 @@ class Isolated(StateDir):
         (d / "theme/colors.toml").write_text('accent = "#e06c75"\n')
         (d / "theme.name").write_text("testtheme\n")
         self.present = {"wired": "/dev/hidraw1", "wireless": "/dev/hidraw2"}
-        patches = [mock.patch.object(cfg, "STATE_FILE", d / "state.json"),
-                   mock.patch.object(cfg, "PIN_FILE", d / "pin.json"),
-                   mock.patch.object(cfg, "LOG_FILE", d / "theme.log"),
-                   mock.patch.object(cfg, "THEME_DIR", d / "theme"),
+        patches = [mock.patch.object(cfg, "THEME_DIR", d / "theme"),
                    mock.patch.object(cfg, "THEME_NAME_FILE", d / "theme.name"),
                    mock.patch("theme.controller.present", side_effect=lambda: dict(self.present))]
         for p in patches:
@@ -130,24 +129,31 @@ class Isolated(StateDir):
             code = controller.main(list(argv))
         return code, out.getvalue()
 
+    def pin(self, color, exact=True):
+        """What the version before looks wrote to keep a colour."""
+        (self.state / "pin.json").write_text(json.dumps({"color": color, "exact": exact}))
+
+    def look(self):
+        return cfg.load_look(CONFIG)[0]
+
     def log(self):
         return (self.state / "theme.log").read_text()
 
 
 class StatusJson(Isolated):
     def test_keys(self):
-        cfg.save_pin("#00ff00", True)
+        self.pin("#00ff00")
         cfg.save_state({"brightness": 3, "transport": "wired"})
         code, out = self.run_main("status", "--json")
         self.assertEqual(code, 0)
         data = json.loads(out)
         self.assertEqual(set(data), {
-            "theme", "theme_dir", "pin", "accent", "accent_source", "target",
+            "theme", "theme_dir", "look", "look_id", "pin", "accent", "accent_source", "target",
             "target_description", "effect", "effect_source", "rainbow", "speed", "transition",
             "transition_time", "devices", "config", "state"})
         self.assertEqual(data["theme"], "testtheme")
         self.assertIs(data["rainbow"], False)
-        self.assertEqual(data["pin"], {"color": "#00ff00", "exact": True})
+        self.assertEqual(data["pin"], {"color": "#00FF00", "exact": True})
         self.assertEqual((data["accent"], data["accent_source"]), ("#E06C75", "accent"))
         self.assertRegex(data["target"], r"^#[0-9A-F]{6}$")
         self.assertEqual(data["devices"], ["wired", "wireless"])
@@ -304,11 +310,13 @@ class Apply(Isolated):
         with mock.patch("theme.controller.transition.run") as run:
             self.apply("apply", "--color", "#ff0000", "--exact", kb=FakeKb())
         run.assert_called_once()
-        self.assertEqual(run.call_args.args[1:3], ((0, 0, 255), (255, 0, 0)))
+        old, new = run.call_args.args[1:3]
+        self.assertEqual((len(old), set(old.values())), (80, {(0, 0, 255)}))
+        self.assertEqual((len(new), set(new.values())), (80, {(255, 0, 0)}))
 
     def test_pin_is_saved_and_used(self):
         self.apply("apply", "--color", "#00ff00", "--exact", "--pin", kb=FakeKb())
-        self.assertEqual(cfg.load_pin(), {"color": "#00ff00", "exact": True})
+        self.assertEqual(self.look(), {"kind": "solid", "color": "#00FF00"})
         self.apply("apply", kb=FakeKb())
         self.assertEqual(cfg.load_state()["target"], "#00FF00")
 
@@ -357,10 +365,10 @@ class Reset(Apply):
         cfg.save_transition("fade")
         cfg.save_rainbow(True)
         self.apply("apply", "--color", "#00ff00", "--exact", "--pin", kb=FakeKb())
-        self.assertIsNotNone(cfg.load_pin())
+        self.assertEqual(self.look()["color"], "#00FF00")
         kb = FakeKb()
         self.apply("reset", kb=kb)
-        self.assertIsNone(cfg.load_pin())
+        self.assertEqual(self.look()["color"], "accent")
         self.assertEqual(cfg.effect_override(), {"effect": "breath", "speed": 2,
                                                  "transition": "fade"})
         self.assertEqual((kb.lit[-1].mode, kb.lit[-1].rainbow), ("breath", False))
@@ -368,20 +376,27 @@ class Reset(Apply):
 
 class UnpinAfterApply(Apply):
     def test_unpin_only_after_a_successful_apply(self):
-        cfg.save_pin("#00ff00", True)
+        self.pin("#00ff00")
         failing = FakeKb(fail=Rejected("nak"))
         self.assertEqual(self.apply("apply", "--color", "#ff0000", "--unpin", kb=failing)[0], 1)
-        self.assertIsNotNone(cfg.load_pin())
+        self.assertEqual(self.look()["color"], "#00FF00")
         self.assertEqual(self.apply("apply", "--color", "#ff0000", "--unpin",
                                     error=Busy("busy"))[0], 0)
-        self.assertIsNotNone(cfg.load_pin())            # deferred: nothing applied
+        self.assertEqual(self.look()["color"], "#00FF00")       # deferred: nothing applied
         self.assertEqual(self.apply("apply", "--color", "#ff0000", "--unpin", "--exact",
                                     kb=FakeKb())[0], 0)
-        self.assertIsNone(cfg.load_pin())
+        self.assertEqual(self.look()["color"], "accent")
+
+    def test_the_colour_that_replaced_the_pin_stays_for_now(self):
+        self.pin("#00ff00")
+        self.apply("apply", "--color", "#0000ff", "--exact", "--unpin", kb=FakeKb())
+        self.assertTrue(cfg.load_state()["picked"])
+        self.apply("set-brightness", "3", kb=FakeKb())
+        self.assertEqual(cfg.load_state()["target"], "#0000FF")
 
     def test_unpin_does_not_clear_a_new_pin(self):
         self.apply("apply", "--color", "#ff0000", "--pin", "--unpin", kb=FakeKb())
-        self.assertEqual(cfg.load_pin()["color"], "#ff0000")
+        self.assertEqual(self.look(), {"kind": "solid", "color": hexstr(vivid((255, 0, 0), CONFIG))})
 
 
 class BadInput(Isolated):

@@ -19,8 +19,9 @@ STUBS = {
     # like the real one, it knows a new plugin only after a rescan
     "omarchy": '''P=$HOME/.config/omarchy/plugins
 case "$1 $2" in
-"plugin list") [ -e "$HOME/scanned" ] && echo '[{"id":"beyond.aula-f75","enabled":false}]' || echo '[]' ;;
+"plugin list") [ -e "$HOME/scanned" ] && echo '[{"id":"beyond.aula-f75","enabled":'"${ENABLED:-false}"'}]' || echo '[]' ;;
 "plugin enable") [ -e "$HOME/scanned" ] && [ -z "${BROKEN:-}" ] || exit 1; touch "$HOME/enabled" ;;
+"restart shell") touch "$HOME/restarted" ;;
 "plugin remove") mv "$P/$3" "$P/.$3.bak.1" ;;
 esac''',
     "omarchy-shell": '[ "$2" = rescanPlugins ] && touch "$HOME/scanned"; exit 0',
@@ -57,6 +58,31 @@ class Scripts(unittest.TestCase):
         out = self.run_script("install.sh")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertTrue((self.home / "enabled").exists())
+
+    def test_a_new_version_restarts_the_shell_and_the_same_one_does_not(self):
+        (self.home / "scanned").touch()
+        restarted = self.home / "restarted"
+        self.run_script("install.sh", ENABLED="true")
+        self.assertTrue(restarted.exists())
+        restarted.unlink()
+        self.run_script("install.sh", ENABLED="true")
+        self.assertFalse(restarted.exists())
+        (self.omarchy / "plugins" / ID / "ui/Mini.qml").write_text("// older")
+        self.run_script("install.sh", ENABLED="true")
+        self.assertTrue(restarted.exists())
+
+    def test_the_installed_widget_is_complete_and_current(self):
+        plugin = self.omarchy / "plugins" / ID
+        (plugin / "ui").mkdir(parents=True)
+        (plugin / "ui/Removed.qml").write_text("")
+        self.assertEqual(self.run_script("install.sh").returncode, 0)
+        self.assertEqual({p.name for p in (plugin / "ui").iterdir()},
+                         {p.name for p in (REPO / "ui").iterdir()})
+        # it has the libraries it needs, without the repository
+        out = subprocess.run([plugin / "bin/aula-f75", "nope"], env=self.env, cwd="/",
+                             capture_output=True, text=True, timeout=20)
+        self.assertNotIn("not installed", out.stdout)
+        self.assertIn("error", json.loads(out.stdout))
 
     def test_a_widget_that_cannot_be_enabled_does_not_stop_the_install(self):
         out = self.run_script("install.sh", BROKEN="1")

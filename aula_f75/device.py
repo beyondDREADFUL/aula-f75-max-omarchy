@@ -37,7 +37,8 @@ FRAME_DELAY = 0.003    # per live-frame packet: without it acks come back 00/ff 
 CHUNK_DELAY = 0.15     # the vendor app sends one LCD chunk about every 160 ms
 TABLE_DELAY = 0.025    # between LED-table pages
 FAST_DELAY = 0.004     # an effect sent at this pacing fits between two live frames (seen:
-                       # no flash); the keyboard accepts it, though 04 f0 may not ack yet
+                       # no flash); the keyboard accepts it, though 04 f0 may not ack yet. A
+                       # colour table and its effect take 83 ms (read back: correct)
 RETRY_DELAY = 0.5      # before repeating a rejected transaction
 RETRY_TIME = 6.0       # no new try after this long. A half-sent transaction makes the keyboard
                        # reject everything for about 2.2 s; the slowest recovery took 3.5 s
@@ -131,7 +132,8 @@ class Keyboard:
         raise Unsupported(f"{what} is not available over the {self.transport} connection")
 
     def light(self, effect: lighting.Effect, fast: bool = False) -> None: self._no("lighting")
-    def key_colors(self, table: bytes, brightness: int = 5) -> None: self._no("per-key colour")
+    def key_colors(self, table: bytes, brightness: int = 5, fast: bool = False) -> None:
+        self._no("per-key colour")
     def write_layer(self, table: bytes, fn_layer: bool = False) -> None: self._no("remapping")
     def write_macros(self, blob: bytes) -> None: self._no("macros")
     def set_clock(self, payload: bytes) -> None: self._no("the LCD clock")
@@ -171,14 +173,28 @@ class Wired(Keyboard):
                     raise
                 time.sleep(RETRY_DELAY)
 
-    def _send(self, payload, check=True) -> bytes:
+    def _send(self, payload, check=True, delay=PACKET_DELAY) -> bytes:
         self._io(self.dev.set_feature, payload)
-        time.sleep(PACKET_DELAY)
+        time.sleep(delay)
         reply = self._io(self.dev.get_feature)
         if check and (reply[:2] != bytes(payload[:2]) or reply[3] != 1):
             raise Rejected(f"keyboard rejected {bytes(payload[:2]).hex(' ')} "
                            f"(reply {reply[:8].hex(' ')})")
         return reply
+
+    def _fast(self, cmd: int, data: bytes) -> None:
+        """A transaction at live-frame pacing, without retries: only the packets around the
+        data are checked, and reading back the others would take too long."""
+        def write(payload):
+            self._io(self.dev.set_feature, payload)
+            time.sleep(FAST_DELAY)
+        n = (len(data) + 63) // 64
+        self._send([0x04, 0x18], delay=FAST_DELAY)
+        self._send([0x04, cmd, 0, 0, 0, 0, 0, 0, n], delay=FAST_DELAY)
+        for i in range(n):
+            write(data[i * 64:(i + 1) * 64])
+        self._send([0x04, 0x02], delay=FAST_DELAY)
+        write([0x04, 0xF0])
 
     def transaction(self, cmd: int, data: bytes = b"", apply: bool = True, begin: int = 0x18):
         def once():
@@ -194,22 +210,11 @@ class Wired(Keyboard):
 
     def light(self, effect, fast=False):
         """fast: live-frame pacing, for use during a transition (see transition.py)."""
-        if not fast:
-            self.transaction(0x13, effect.payload())
-            return
-        for n, p in enumerate([[0x04, 0x18], [0x04, 0x13, 0, 0, 0, 0, 0, 0, 1],
-                               effect.payload(), [0x04, 0x02], [0x04, 0xF0]]):
-            self._io(self.dev.set_feature, p)
-            time.sleep(FAST_DELAY)
-            if n in (0, 1, 3):
-                reply = self._io(self.dev.get_feature)
-                if reply[:2] != bytes(p[:2]) or reply[3] != 1:
-                    raise Rejected(f"keyboard rejected {bytes(p[:2]).hex(' ')} (reply "
-                                   f"{reply[:8].hex(' ')})")
+        (self._fast if fast else self.transaction)(0x13, effect.payload())
 
-    def key_colors(self, table, brightness=5):
-        self.transaction(0x23, table)
-        self.light(lighting.Effect("custom", (0, 0, 0), brightness, 0))
+    def key_colors(self, table, brightness=5, fast=False):
+        (self._fast if fast else self.transaction)(0x23, table)
+        self.light(lighting.pattern(brightness), fast=fast)
 
     def write_layer(self, table, fn_layer=False):
         self.transaction(0x27 if fn_layer else 0x11, table)
@@ -366,9 +371,9 @@ class Dongle(Keyboard):
             raise NotFound("the keyboard is not answering over 2.4G; is it on and switched "
                            "to 2.4G?") from exc
 
-    def key_colors(self, table, brightness=5):
+    def key_colors(self, table, brightness=5, fast=False):
         self._send_chunks(0x14, table, len(table))
-        self.light(lighting.Effect("custom", (0, 0, 0), brightness, 0))
+        self.light(lighting.pattern(brightness))
 
     def write_layer(self, table, fn_layer=False):
         if fn_layer:

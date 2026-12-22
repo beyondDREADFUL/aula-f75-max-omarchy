@@ -1,21 +1,24 @@
-"""`f75ctl theme`: apply the Omarchy theme accent to the keyboard and report state.
+"""`f75ctl theme`: show the current look in the Omarchy theme's colours, and report state.
 
 Wired apply: read page 0 of the LED table (keys Esc-F12) to learn the brightness the user
-set with the keyboard's own keys, then one effect command in the target colour, then the
-LCD clock. The dongle has no read-back, so it reuses the stored brightness.
+set with the keyboard's own keys, then show the look (one effect command for one colour, a
+colour table for a pattern), then the LCD clock. The dongle has no read-back, so it reuses the
+stored brightness.
+
+Commands that change something write the choice first and apply after, so every apply, whoever
+starts it, shows what the files say at that moment.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import os
+import re
 import signal
 import sys
-import tomllib
 from collections import Counter
-from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from aula_f75 import lighting, music, transition
 from aula_f75.device import Busy, NotFound, Rejected, open_keyboard, present
@@ -23,16 +26,26 @@ from aula_f75.layout import KEY_SLOTS
 from aula_f75.lcd import clock_payload
 
 from . import config as cfg
+from . import looks
 from .color import describe, hexstr, parse_color, vivid
 
-STATE_VERSION = 2
+STATE_VERSION = 3
 EXIT_SKIPPED = 3          # with --strict: no keyboard, or it is busy, so nothing was applied
 VERIFY_TOLERANCE = 18      # summed channel difference; the model is within ~1 per channel
+SAME_TOLERANCE = 6         # the same, to take a key for one we wrote: it reads back within 2
+FEW_KEYS = 8               # a change of no more keys than this is not animated
+MAX_LOOK_JSON = 16384      # all 80 keys painted, written out with spaces, is about 4 KB
+
+
+class Outcome(NamedTuple):
+    """How an apply ended: 0, 1 (failed) or EXIT_SKIPPED, and what to tell the user."""
+    code: int = 0
+    error: str = ""
 
 
 def resolve_target(config: dict, color: str | None = None, exact: bool = False):
     """(target rgb, accent rgb, source). Order: explicit colour (as written with exact),
-    a pin, fixed mode, a [theme_overrides] entry (used as written), the theme accent."""
+    fixed mode, a [theme_overrides] entry (used as written), the theme accent."""
     if color:
         accent = parse_color(color)
         return (accent, accent, "override-exact") if exact else (vivid(accent, config), accent,
@@ -50,69 +63,6 @@ def resolve_target(config: dict, color: str | None = None, exact: bool = False):
         except ValueError as exc:
             cfg.log(f"invalid theme override for {slug}: {exc}")
     return vivid(accent, config), accent, key
-
-
-def current_target() -> str:
-    """#RRGGBB the keys would show for the theme now (a pin and overrides included)."""
-    config = load_config()
-    color, exact = None, False
-    if pin := cfg.load_pin():
-        color, exact = pin["color"], pin["exact"]
-    return hexstr(resolve_target(config, color, exact)[0])
-
-
-def proc_start_time(pid: int) -> str | None:
-    """Field 22 of /proc/PID/stat (start time in ticks), or None. The comm field (2) may
-    hold spaces and parentheses, so split after the last ')': field 22 is index 19 then."""
-    try:
-        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-        return text[text.rindex(")") + 1:].split()[19]
-    except (OSError, ValueError, IndexError):
-        return None
-
-
-def music_following_theme() -> int | None:
-    """The pid of the widget's music visualiser if it shows the theme colour behind the bars.
-    music.pid holds `PID STARTTIME`; both must match the live process (so a reused pid is not
-    mistaken for it) and its command line must be f75ctl music. A bare `PID` (older file) is
-    accepted only through the command line check."""
-    try:
-        fields = (cfg.STATE_DIR / "music.pid").read_text().split()
-        pid = int(fields[0])
-        background = (cfg.STATE_DIR / "music.background").read_text().strip()
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
-    except (OSError, ValueError, IndexError):
-        return None
-    if len(fields) > 1 and fields[1] != proc_start_time(pid):
-        return None
-    if background != "theme" or b"f75ctl" not in cmdline or b"music" not in cmdline:
-        return None
-    return pid
-
-
-def _dominant(entries, slots):
-    values = [e[1:] for e in entries if e[0] in slots and e[1] | e[2] | e[3]]
-    if not values:
-        return None, 0
-    value, count = Counter(values).most_common(1)[0]
-    return value, count / len(values)
-
-
-def live_brightness(kb, last_target, fallback: int) -> int:
-    """The brightness level the keys are showing now, from page 0 of the table, if it is
-    uniform and matches the last colour we set; else fallback."""
-    if last_target is None:
-        return fallback
-    stored, share = _dominant(kb.read_table(pages=1), set(KEY_SLOTS))
-    if stored is None or share < 0.8:
-        return fallback
-    return lighting.infer_brightness(stored, last_target) or fallback
-
-
-def verify(kb, target, brightness) -> bool:
-    stored, _ = _dominant(kb.read_table(), set(KEY_SLOTS))
-    expected = lighting.calibrate(target, brightness)
-    return stored is not None and sum(abs(a - b) for a, b in zip(stored, expected)) <= VERIFY_TOLERANCE
 
 
 PALETTE_KEYS = ("accent", "red", "yellow", "green", "cyan", "blue", "magenta")
@@ -157,25 +107,290 @@ def theme_palette(config: dict, colors: dict, first=None) -> list[tuple[str, str
     return out
 
 
+# ---- the look and its colours ---------------------------------------------------------------
+
+def theme_roles(config: dict):
+    """({role: rgb}, accent rgb, source) for the theme now. The accent role is what one-colour
+    keys show; the others come from the theme's named colours."""
+    target, accent, source = resolve_target(config)
+    try:
+        colors = cfg.theme_colors()
+    except (OSError, ValueError):       # fixed mode needs no theme
+        colors = {}
+    palette = theme_palette(config, colors, (hexstr(accent), hexstr(target)))
+    return looks.roles(target, [parse_color(led) for _, led in palette[1:]]), accent, source
+
+
+class Shown:
+    """A look with the theme's colours filled in."""
+    once = False              # a colour chosen for now, in front of the current look
+
+    def __init__(self, config: dict, look: dict, look_id: str = ""):
+        self.look, self.id = look, look_id
+        try:
+            self.roles, self.accent, self.source = theme_roles(config)
+        except (OSError, ValueError, RuntimeError):
+            if looks.follows_theme(look):
+                raise
+            # its own colours need no theme, so an unreadable one doesn't matter
+            self.accent = looks.main_colour(look, {"off": (0, 0, 0)})
+            self.roles, self.source = looks.roles(self.accent, []), "look"
+        self.keys = looks.render(look, self.roles)
+        self.main = looks.main_colour(look, self.roles)
+        self.pattern = len(set(self.keys.values())) > 1
+
+
+def _once(config: dict, color: str, exact: bool) -> Shown:
+    target, accent, source = resolve_target(config, color, exact)
+    shown = Shown(config, {"kind": "solid", "color": hexstr(target)})
+    shown.accent, shown.source, shown.once = accent, source, True
+    return shown
+
+
+def current(config: dict, state: dict | None = None) -> Shown:
+    """The current look; with `state`, a colour chosen for now comes before it."""
+    if state and state.get("picked") and state.get("target"):
+        try:
+            return _once(config, state["target"], True)
+        except ValueError:
+            pass                # corrupt state.json
+    return Shown(config, *cfg.load_look(config))
+
+
+def current_target() -> str:
+    """#RRGGBB for the theme background of the music visualiser: the look's main colour."""
+    return hexstr(current(load_config()).main)
+
+
+def all_looks() -> list[dict]:
+    """The built-in looks, then the saved ones, which carry their motion."""
+    builtin = [{"id": look_id, "name": name, "builtin": True, "look": looks.clean(look),
+                "effect": "", "speed": -1, "rainbow": False}
+               for look_id, (name, look) in looks.BUILTIN.items()]
+    entries = builtin + [{**entry, "builtin": False} for entry in cfg.load_looks()]
+    return [{**e, "followsTheme": looks.follows_theme(e["look"])} for e in entries]
+
+
+def look_entry(look: dict, look_id: str, entries: list[dict]) -> dict | None:
+    """The built-in or saved look that `look` is: the one it was chosen by, if they are still
+    the same, else the first that equals it."""
+    same = [e for e in entries if e["look"] == look]
+    return next((e for e in same if e["id"] == look_id), same[0] if same else None)
+
+
+# ---- choosing (writes files only; apply comes after) ----------------------------------------
+
+def _parse_look(text: str) -> dict:
+    if len(text) > MAX_LOOK_JSON:
+        raise ValueError("the look is too long")
+    try:
+        return looks.clean(json.loads(text))
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("the look is not valid JSON") from exc
+
+
+def choose_look(which: str, look_id: str = "") -> None:
+    """Make `which` the current look: an id, "next", "previous", or a look as JSON, with the id
+    of the look it is if that isn't new. It turns
+    the rainbow off. A saved look brings its motion; another keeps the effect, unless that
+    would hide a pattern."""
+    with cfg.locked():          # two presses of a "next" key must take two steps
+        config, entry = load_config(), {}
+        if which.lstrip().startswith("{"):
+            look = _parse_look(which)
+        else:
+            entries = all_looks()
+            ids = [e["id"] for e in entries]
+            if which in ("next", "previous"):
+                now = look_entry(*cfg.load_look(config), entries)
+                step = 1 if which == "next" else -1
+                at = ids.index(now["id"]) + step if now else min(step, 0)
+                which = ids[at % len(ids)]
+            if which not in ids:
+                raise ValueError(f"no look called {which[:60]}")
+            entry = entries[ids.index(which)]
+            look = entry["look"]
+        hidden = config["effect"] != "static" and Shown(config, look).pattern
+        cfg.save_look(look, entry.get("id", look_id[:60]))
+        if entry.get("effect"):
+            cfg.save_effect(entry["effect"], entry["speed"])
+        elif hidden:
+            cfg.save_effect("static")
+        cfg.save_rainbow(bool(entry.get("rainbow")))
+
+
+def save_look_as(name: str) -> str:
+    """Save the current look and motion under this name; returns the id. A saved look of the
+    same name is replaced."""
+    name = cfg.clean_name(name)
+    with cfg.locked():
+        config = load_config()
+        look = current(config, cfg.load_state()).look
+        with cfg.edit_looks() as saved:
+            entry = next((e for e in saved if e["name"].casefold() == name.casefold()), None)
+            if entry is None:
+                if len(saved) >= cfg.MAX_SAVED:
+                    raise ValueError(f"there is room for {cfg.MAX_SAVED} looks; delete one first")
+                entry = {"id": cfg.new_id(name, {e["id"] for e in saved})}
+                saved.append(entry)
+            entry.update(name=name, look=look, effect=config["effect"], speed=config["speed"],
+                         rainbow=config["rainbow"])
+        cfg.save_look(look, entry["id"])
+    return entry["id"]
+
+
+def _saved_entry(saved: list[dict], look_id: str) -> dict:
+    if look_id in looks.BUILTIN:
+        raise ValueError("a built-in look can't be changed")
+    entry = next((e for e in saved if e["id"] == look_id), None)
+    if entry is None:
+        raise ValueError(f"no saved look called {look_id[:60]}")
+    return entry
+
+
+def rename_look(look_id: str, name: str) -> None:
+    """The id stays, so a key binding goes on working."""
+    name = cfg.clean_name(name)
+    with cfg.edit_looks() as saved:
+        entry = _saved_entry(saved, look_id)
+        if any(e is not entry and e["name"].casefold() == name.casefold() for e in saved):
+            raise ValueError(f"there is already a look called {name}")
+        entry["name"] = name
+
+
+def delete_look(look_id: str) -> None:
+    with cfg.edit_looks() as saved:
+        saved.remove(_saved_entry(saved, look_id))
+
+
+def pinned(look: dict) -> str | None:
+    """#RRGGBB if the look is a single colour of the user's own, which is what a pin was."""
+    own = look["kind"] == "solid" and "keys" not in look and not looks.follows_theme(look)
+    return look["color"] if own else None
+
+
+def forget_colour() -> None:
+    """Back to the theme's look if the current one is a pin; any other look stays."""
+    with cfg.locked():
+        if pinned(cfg.load_look(load_config())[0]):
+            cfg.save_look(looks.clean(looks.DEFAULT), "theme")
+
+
+def choose_theme() -> None:
+    """The theme's one colour, without the rainbow. The effect, speed and transition stay."""
+    with cfg.locked():
+        cfg.save_look(looks.clean(looks.DEFAULT), "theme")
+        cfg.save_rainbow(False)
+
+
+# ---- music ----------------------------------------------------------------------------------
+
+def proc_start_time(pid: int) -> str | None:
+    """Field 22 of /proc/PID/stat (start time in ticks), or None. The comm field (2) may
+    hold spaces and parentheses, so split after the last ')': field 22 is index 19 then."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        return text[text.rindex(")") + 1:].split()[19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def music_pid() -> int | None:
+    """The pid of the visualiser started by the widget, if it runs. music.pid holds `PID
+    STARTTIME`; both must match the live process (so a reused pid is not mistaken for it) and
+    its command line must be f75ctl music. A bare `PID` (older file) is accepted only through
+    the command line check."""
+    try:
+        fields = (cfg.STATE_DIR / "music.pid").read_text().split()
+        pid = int(fields[0])
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except (OSError, ValueError, IndexError):
+        return None
+    if len(fields) > 1 and fields[1] != proc_start_time(pid):
+        return None
+    return pid if b"f75ctl" in cmdline and b"music" in cmdline else None
+
+
+def music_following_theme() -> int | None:
+    """The pid of the visualiser if it shows the theme colour behind the bars."""
+    try:
+        background = (cfg.STATE_DIR / "music.background").read_text().strip()
+    except (OSError, ValueError):
+        return None
+    return music_pid() if background == "theme" else None
+
+
+# ---- apply ----------------------------------------------------------------------------------
+
+def _pack(keys: dict) -> str:
+    """The colours of the 80 keys in slot order as hex digits, or just one if all are equal."""
+    colours = [hexstr(keys[slot])[1:] for slot in KEY_SLOTS]
+    return colours[0] if len(set(colours)) == 1 else "".join(colours)
+
+
+def shown_keys(state: dict) -> dict | None:
+    """{slot: rgb} the keyboard showed after the last apply, or None if it showed an effect or
+    the rainbow, which have no colours to start from or compare with."""
+    text, rgb = state.get("keys"), state.get("target_rgb")
+    if "keys" not in state and state.get("effect", "static") == "static" \
+            and not state.get("rainbow") and isinstance(rgb, list) \
+            and all(isinstance(c, int) for c in rgb):
+        text = "".join(f"{c:02x}" for c in rgb)     # version 2 knew only one-colour keys
+    if not isinstance(text, str) or not re.fullmatch(r"([0-9A-Fa-f]{6}|[0-9A-Fa-f]{480})", text):
+        return None
+    if len(text) == 6:
+        text *= len(KEY_SLOTS)
+    return {slot: tuple(bytes.fromhex(text[i * 6:i * 6 + 6])) for i, slot in enumerate(KEY_SLOTS)}
+
+
+def _table(entries) -> dict:
+    """{slot: rgb} for the keys among the entries of kb.read_table."""
+    return {e[0]: e[1:] for e in entries if e[0] in KEY_SLOTS}
+
+
+def _dominant(entries):
+    values = [rgb for rgb in _table(entries).values() if any(rgb)]
+    if not values:
+        return None, 0
+    value, count = Counter(values).most_common(1)[0]
+    return value, count / len(values)
+
+
+def live_brightness(kb, shown: dict | None, fallback: int) -> int:
+    """The brightness level the keys are showing now, from page 0 of the table, if it holds
+    the colours we last set; else fallback."""
+    if shown is None:
+        return fallback
+    return lighting.infer_level(_table(kb.read_table(pages=1)), shown) or fallback
+
+
+def verify(kb, keys: dict, brightness: int) -> bool:
+    stored = _table(kb.read_table())
+    return lighting.share_shown(stored, keys, brightness, VERIFY_TOLERANCE) >= 0.95
+
+
 class _Plan:
     """What this apply should show, from the files as they are now."""
 
     def __init__(self, args):
         self.config = config = load_config()
         self.state = state = cfg.load_state()
-        color, exact = args.color, args.exact
-        if not color and (pin := cfg.load_pin()):
-            color, exact = pin["color"], pin["exact"]
-            self.picked = False
-        elif not color and getattr(args, "keep_picked", False) and state.get("picked"):
-            color, exact = state.get("target"), True
-            self.picked = bool(color)
-        else:
-            self.picked = bool(color)
         self.theme = cfg.theme_slug() or args.theme or state.get("theme") or "unknown"
-        self.target, self.accent, self.source = resolve_target(config, color, exact)
+        if args.color and (args.dry_run or not args.pin):    # a pinned one is the look by now
+            look = _once(config, args.color, args.exact)
+        else:
+            look = current(config, state if args.keep_picked else None)
+        self.picked = look.once
+        # only a still keyboard shows the look's pattern; effects take its main colour
+        still = config["effect"] == "static" and not config["rainbow"]
+        self.keys = look.keys if still else None
+        self.pattern = still and look.pattern
+        self.sweep = looks.sweep(look.look)     # which way a change to it runs
+        self.target = look.keys[KEY_SLOTS[0]] if still and not look.pattern else look.main
+        self.accent, self.source = look.accent, look.source
         self.summary = (f"theme={self.theme} accent={hexstr(self.accent)} ({self.source}) "
-                        f"target={hexstr(self.target)} {describe(self.target)}")
+                        f"target={hexstr(self.target)} {describe(self.target)}"
+                        + (f" look={look.id or look.look['kind']}" if look.id != "theme" else ""))
 
 
 def _record_devices() -> None:
@@ -186,11 +401,11 @@ def _record_devices() -> None:
         cfg.log(f"could not write {cfg.DEVICES_FILE}: {exc}")
 
 
-def _hand_to_music(args, plan) -> bool:
+def _hand_to_music(plan) -> bool:
     """True if the music visualiser took the new colour."""
-    if (not plan.picked or args.pin) and (pid := music_following_theme()):
+    if not plan.picked and (pid := music_following_theme()):
         # music holds the keyboard: have it reload the background colour between frames,
-        # instead of waiting 15 s for the lock; it applies the theme itself when it stops
+        # instead of waiting 15 s for the lock; it applies the look itself when it stops
         try:
             os.kill(pid, signal.SIGHUP)
             cfg.log(f"{plan.summary} result=music background")
@@ -200,189 +415,263 @@ def _hand_to_music(args, plan) -> bool:
     return False
 
 
-def _open_logged(config, summary, strict=False):
-    """The open keyboard, or the return code when it can't be opened (logged). A missing
-    keyboard (skipped) or a busy one (deferred) returns 0, which the theme hook and the
-    systemd service rely on; with strict they return EXIT_SKIPPED."""
-    skipped = EXIT_SKIPPED if strict else 0
+def _open_logged(plan):
+    """The open keyboard, or the Outcome when it can't be opened (logged)."""
     try:
-        return open_keyboard(config["device_prefer"])
+        return open_keyboard(plan.config["device_prefer"])
     except NotFound as exc:
-        cfg.log(f"{summary} result=skipped ({exc})")
-        return skipped
+        cfg.log(f"{plan.summary} result=skipped ({exc})")
+        return Outcome(EXIT_SKIPPED, "keyboard not connected")
     except Busy:
         # music mode or f75ctl holds the keyboard; they hand back with `apply` when done
-        cfg.log(f"{summary} result=deferred (keyboard busy)")
-        return skipped
+        cfg.log(f"{plan.summary} result=deferred (keyboard busy)")
+        return Outcome(EXIT_SKIPPED, "keyboard busy")
     except OSError as exc:
         # e.g. no access to the hidraw node before the 'aula' group applies
-        cfg.log(f"{summary} result=failed ({exc})")
-        return 1
+        cfg.log(f"{plan.summary} result=failed ({exc})")
+        return Outcome(1, "no access to the keyboard" if isinstance(exc, PermissionError)
+                       else "keyboard apply failed")
 
 
-def _last_target(state):
-    last = state.get("target_rgb")
-    return tuple(last) if isinstance(last, list) and len(last) == 3 else None
+def stored_brightness(state: dict, config: dict) -> int:
+    try:
+        level = int(state.get("brightness", config["default_brightness"]))
+    except (TypeError, ValueError, OverflowError):
+        level = config["default_brightness"]      # corrupt state.json
+    return min(max(level, 1), 5)
 
 
 def _choose_brightness(args, kb, state, config) -> int:
-    try:
-        stored = int(state.get("brightness", config["default_brightness"]))
-    except (TypeError, ValueError, OverflowError):
-        stored = config["default_brightness"]      # corrupt state.json
-    stored = min(max(stored, 1), 5)
+    stored = stored_brightness(state, config)
     if args.brightness is not None:
         return min(max(args.brightness, 1), 5)
-    if config["rainbow"]:
-        return stored       # a still rainbow isn't uniform, so the keys would read wrong
-    if getattr(args, "stored_brightness", False):
+    # Only still colours can be read back: an animated effect shows the keys dimmed part of
+    # the time, which would read as a lower level. See shown_keys
+    if config["rainbow"] or args.stored_brightness or kb.transport != "wired":
         return stored
-    if kb.transport == "wired" and state.get("effect", "static") == "static":
-        # only a static colour can be read back: an animated effect shows the keys
-        # dimmed part of the time, which would read as a lower level
-        try:
-            return live_brightness(kb, _last_target(state), stored)
-        except Rejected as exc:
-            cfg.log(f"could not read the brightness, using {stored}: {exc}")
-    return stored
+    try:
+        return live_brightness(kb, shown_keys(state), stored)
+    except Rejected as exc:
+        cfg.log(f"could not read the brightness, using {stored}: {exc}")
+        return stored
 
 
-def _write(args, kb, state, config, target, brightness) -> str:
-    """Show the effect (through a transition where possible), set the clock and verify.
+def _holds_table(args, kb, plan) -> bool:
+    """Whether the keyboard still holds this pattern's table, so that a new brightness needs
+    only the effect. The state must say we wrote it, and the keys must show it right now: after
+    a replug, the keyboard's own Fn keys or another program they don't. Page 0 has only Esc and
+    F1-F12, so f75ctl's own table commands also clear the mark (see cli.py). The dongle can't
+    be asked, so it always gets the table."""
+    if (args.brightness is None or kb.transport != "wired" or plan.state.get("table") is not True
+            or shown_keys(plan.state) != plan.keys):
+        return False
+    try:
+        stored = _table(kb.read_table(pages=1))
+    except Rejected:
+        return False
+    level = lighting.infer_level(stored, plan.keys)
+    return level is not None and lighting.share_shown(stored, plan.keys, level,
+                                                      SAME_TOLERANCE) == 1
+
+
+def _write(args, kb, plan, brightness) -> str:
+    """Show the plan (through a transition where possible), set the clock and verify.
     Returns the verify result: "n/a", "skipped", "True" or "False"."""
-    last = _last_target(state)
-    # the rainbow flag has no single colour to move to or verify
-    rainbow = config["rainbow"]
-    effect = lighting.Effect(config["effect"], None if rainbow else target, brightness,
-                             config["speed"], config["direction"], rainbow=rainbow)
-    # animate only from one static colour to another: an animated effect has no
-    # single colour to start from, and the dongle can't show live frames
-    if (not rainbow and kb.transport == "wired" and last and last != target
-            and config["effect"] == "static" and state.get("effect", "static") == "static"):
-        transition.run(kb, last, target, effect, config["transition"],
-                       config["transition_time"])
-    else:
+    config, old = plan.config, shown_keys(plan.state)
+    effect = (lighting.pattern(brightness) if plan.pattern else
+              lighting.Effect(config["effect"], None if config["rainbow"] else plan.target,
+                              brightness, config["speed"], config["direction"],
+                              rainbow=config["rainbow"]))
+    changed = sum(old[s] != plan.keys[s] for s in old) if old and plan.keys else 0
+    # Starting a stream of live frames darkens all the keys for a moment. That is fine once for
+    # a new look, but not at every stroke of a brush, so edits are written without animation.
+    if changed > FEW_KEYS and not args.edit and kb.transport == "wired":
+        transition.run(kb, old, plan.keys, effect, config["transition"],
+                       config["transition_time"], plan.sweep)
+    elif plan.pattern and _holds_table(args, kb, plan):
         kb.light(effect)
+    else:
+        transition.show(kb, plan.keys, effect)
     if kb.transport != "wired":
         return "n/a"
-    if config["lcd_clock"]:
+    if config["lcd_clock"] and not args.edit:       # it would add a third to every stroke
         kb.set_clock(clock_payload())
-    if args.verify and config["effect"] == "static" and not rainbow:
-        return str(verify(kb, target, brightness))
+    if args.verify and plan.keys:
+        return str(verify(kb, plan.keys, brightness))
     return "skipped"
 
 
 def _save_and_log(kb, plan, brightness, verified):
     config = plan.config
-    cfg.save_state({
-        "version": STATE_VERSION, "theme": plan.theme, "accent": hexstr(plan.accent),
-        "accent_source": plan.source, "target": hexstr(plan.target),
-        "target_rgb": list(plan.target),
-        "brightness": brightness, "effect": config["effect"], "rainbow": config["rainbow"],
-        "picked": plan.picked,       # a colour chosen by hand: effect, speed and brightness keep it
-        "transport": kb.transport,
-        "device_path": kb.path, "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-    })
+    cfg.update_state(
+        version=STATE_VERSION, theme=plan.theme, accent=hexstr(plan.accent),
+        accent_source=plan.source, target=hexstr(plan.target), target_rgb=list(plan.target),
+        keys=_pack(plan.keys) if plan.keys else "", table=plan.pattern,
+        brightness=brightness, effect=config["effect"], rainbow=config["rainbow"],
+        picked=plan.picked,       # a colour chosen for now: effect, speed and brightness keep it
+        transport=kb.transport, device_path=kb.path)
     cfg.log(f"{plan.summary} brightness={brightness} effect={config['effect']} "
             f"transport={kb.transport} verified={verified} result=ok")
 
 
-def cmd_apply(args) -> int:
+def apply(args) -> Outcome:
+    """Show what the files (and args, see build_parser) say. Every way this can end is logged."""
     try:
         if args.color:
-            parse_color(args.color)     # before it replaces the rainbow or the pin
+            parse_color(args.color)     # before it replaces the rainbow or the look
         if not args.dry_run:
             _record_devices()
             if args.color:
-                cfg.clear_rainbow()     # a colour picked on purpose replaces the rainbow
+                cfg.save_rainbow(False)     # a colour picked on purpose replaces the rainbow
                 if args.pin:
-                    cfg.save_pin(args.color, args.exact)
+                    target, _, _ = resolve_target(load_config(), args.color, args.exact)
+                    cfg.save_look({"kind": "solid", "color": hexstr(target)})
         plan = _Plan(args)
     except (ValueError, OSError, RuntimeError) as exc:
         cfg.log(f"apply failed: {exc}")
-        return 1
+        return Outcome(1, "could not read the theme colour")
     if args.dry_run:
         print(plan.summary)
-        return 0
-    if _hand_to_music(args, plan):
-        return 0
-    kb = _open_logged(plan.config, plan.summary, getattr(args, "strict", False))
-    if isinstance(kb, int):
+        return Outcome()
+    if _hand_to_music(plan):
+        return Outcome()
+    kb = _open_logged(plan)
+    if isinstance(kb, Outcome):
         return kb
     try:
         with kb:
-            # another apply may have run while this one waited for the keyboard: a colour,
+            # another apply may have run while this one waited for the keyboard: a look,
             # effect or brightness it set must not be undone by what was read before
             plan = _Plan(args)
             brightness = _choose_brightness(args, kb, plan.state, plan.config)
-            verified = _write(args, kb, plan.state, plan.config, plan.target, brightness)
+            try:
+                verified = _write(args, kb, plan, brightness)
+            except BaseException:
+                if plan.state.get("table"):
+                    cfg.update_state(table=False)       # it may hold half of the new one
+                raise
             _save_and_log(kb, plan, brightness, verified)
     except NotFound as exc:         # the dongle is in, but the keyboard is off or on another mode
         cfg.log(f"{plan.summary} transport={kb.transport} result=skipped ({exc})")
-        return EXIT_SKIPPED if getattr(args, "strict", False) else 0
+        return Outcome(EXIT_SKIPPED, "keyboard not connected")
     except (Rejected, OSError, ValueError, RuntimeError) as exc:
         cfg.log(f"{plan.summary} transport={kb.transport} result=failed ({exc})")
-        return 1
+        return Outcome(1, "keyboard apply failed")
     if verified == "False":
-        return 1
-    if getattr(args, "unpin", False) and not args.pin:
-        cfg.clear_pin()         # only now: a failed apply keeps the pin
+        return Outcome(1, "the keys don't show the new colours")
+    if args.unpin and not args.pin:
+        forget_colour()         # only now: a failed apply keeps the old colour
+        if plan.picked:
+            cfg.update_state(picked=True)       # it is still on the keys
+    return Outcome()
+
+
+def reapply(**changes) -> Outcome:
+    """`f75ctl theme apply` with these arguments changed."""
+    args = build_parser().parse_args(["apply"])
+    vars(args).update(changes)
+    return apply(args)
+
+
+def set_speed(speed: int) -> Outcome:
+    cfg.save_speed(speed)
+    if load_config()["effect"] == "static":     # it has no speed: nothing to show
+        cfg.update_state()
+        return Outcome()
+    return reapply(keep_picked=True)
+
+
+def set_brightness(level: int) -> Outcome:
+    level = min(max(level, 1), 5)
+    cfg.update_state(brightness=level)
+    return reapply(brightness=level, keep_picked=True)
+
+
+# ---- commands -------------------------------------------------------------------------------
+
+def _exit(args, outcome: Outcome) -> int:
+    """A missing keyboard or a busy one returns 0, which the theme hook and the systemd service
+    rely on; with --strict, EXIT_SKIPPED."""
+    return 0 if outcome.code == EXIT_SKIPPED and not args.strict else outcome.code
+
+
+def cmd_apply(args) -> int:
+    return _exit(args, apply(args))
+
+
+def cmd_look(args) -> int:
+    if args.look is None:
+        config = load_config()
+        look, look_id = cfg.load_look(config)
+        entry = look_entry(look, look_id, all_looks())
+        print(entry["id"] if entry else json.dumps(look))
+        return 0
+    choose_look(args.look)
+    return _exit(args, reapply())
+
+
+def cmd_looks(args) -> int:
+    entries = all_looks()
+    if args.json:
+        print(json.dumps(entries))
+        return 0
+    now = look_entry(*cfg.load_look(load_config()), entries)
+    width = max(len(e["id"]) for e in entries)
+    for e in entries:
+        motion = f"  ({'rainbow ' * e['rainbow']}{e['effect']} {e['speed']})"
+        print(f"{'*' if e is now else ' '} {e['id']:<{width}}  {e['name']}"
+              + ("" if e["builtin"] else motion))
     return 0
 
 
-def _reapply(brightness=None, strict=False) -> int:
-    """`f75ctl theme apply`, optionally forcing a brightness. A colour chosen by hand (and
-    not pinned) is kept, so a speed or effect change doesn't fall back to the theme."""
-    args = build_parser().parse_args(["apply"])
-    args.brightness = brightness
-    args.strict = strict
-    args.keep_picked = True
-    return cmd_apply(args)
+def cmd_save_look(args) -> int:
+    print(save_look_as(args.name))
+    return 0
+
+
+def cmd_rename_look(args) -> int:
+    rename_look(args.id, args.name)
+    return 0
+
+
+def cmd_delete_look(args) -> int:
+    delete_look(args.id)
+    return 0
 
 
 def cmd_set_effect(args) -> int:
-    if args.effect == "default":
-        cfg.save_effect(None)
-    elif args.effect in lighting.MODES and args.effect not in cfg.NO_COLOR_EFFECTS:
-        cfg.save_effect(args.effect, args.speed)
-    else:
-        print(f"unknown effect {args.effect!r}", file=sys.stderr)
-        return 2
-    return _reapply(strict=args.strict)
+    cfg.save_effect(None if args.effect == "default" else args.effect, args.speed)
+    return _exit(args, reapply(keep_picked=True))
+
+
+def cmd_set_speed(args) -> int:
+    return _exit(args, set_speed(args.speed))
 
 
 def cmd_set_rainbow(args) -> int:
-    if args.state == "on":
-        cfg.save_rainbow(True, args.speed)
-    else:
-        cfg.save_rainbow(False, args.speed)
-    return _reapply(strict=args.strict)
+    cfg.save_rainbow(args.state == "on", args.speed)
+    return _exit(args, reapply(keep_picked=True))
 
 
 def cmd_reset(args) -> int:
-    """Back to the theme: clear the pin and the rainbow flag (the effect, speed and transition
-    stay) and forget the hand-picked colour, then apply the theme colour."""
-    cfg.clear_pin()
-    cfg.clear_rainbow()
-    state = cfg.load_state()
-    if state.get("picked"):
-        state["picked"] = False
-        cfg.save_state(state)
-    return _reapply(strict=args.strict)
+    choose_theme()
+    return _exit(args, reapply())
+
+
+def choices() -> dict:
+    """The names the widget offers, from the library's own lists."""
+    return {"effects": [m for m in lighting.MODES if m not in cfg.NO_COLOR_EFFECTS],
+            "bars": [b for b in music.BAR_COLORS if b != "off"],
+            "backgrounds": ["off", "theme", *[b for b in music.BACKGROUNDS if b != "off"]]}
 
 
 def cmd_choices(args) -> int:
-    """The names the widget offers, from the library's own lists."""
-    print(json.dumps({
-        "effects": [m for m in lighting.MODES if m not in cfg.NO_COLOR_EFFECTS],
-        "bars": [b for b in music.BAR_COLORS if b != "off"],
-        "backgrounds": ["off", "theme", *[b for b in music.BACKGROUNDS if b != "off"]],
-    }))
+    print(json.dumps(choices()))
     return 0
 
 
 def cmd_palette(args) -> int:
-    colors = tomllib.loads((cfg.THEME_DIR / "colors.toml").read_text(encoding="utf-8"))
+    colors = cfg.theme_colors()
     config = cfg.load_config()
     target, accent, _ = resolve_target(config)
     for source, led in theme_palette(config, colors, (hexstr(accent), hexstr(target))):
@@ -392,19 +681,17 @@ def cmd_palette(args) -> int:
 
 def cmd_set_transition(args) -> int:
     cfg.save_transition(args.style)
+    cfg.update_state()
     return 0
 
 
 def cmd_unpin(args) -> int:
-    cfg.clear_pin()
+    forget_colour()
     return 0
 
 
 def cmd_set_brightness(args) -> int:
-    state = cfg.load_state()
-    state["brightness"] = min(max(args.brightness, 1), 5)
-    cfg.save_state(state)
-    return _reapply(args.brightness, strict=args.strict)
+    return _exit(args, set_brightness(args.brightness))
 
 
 def cmd_read(args) -> int:
@@ -419,7 +706,7 @@ def cmd_read(args) -> int:
 
 def _read_keys(config):
     with open_keyboard(config["device_prefer"]) as kb:
-        return _dominant(kb.read_table(), set(KEY_SLOTS))
+        return _dominant(kb.read_table())
 
 
 def cmd_status(args) -> int:
@@ -432,12 +719,15 @@ def cmd_status(args) -> int:
         else:
             print(f"theme error: {exc}", file=sys.stderr)
         return 1
-    pin = cfg.load_pin()
+    look, look_id = cfg.load_look(config)
+    entry = look_entry(look, look_id, all_looks())
+    look_id, pin = entry["id"] if entry else "", pinned(look)
     devices = sorted(present())
     if args.json:
         status = {
             "theme": cfg.theme_slug() or "unknown", "theme_dir": str(cfg.THEME_DIR),
-            "pin": pin, "accent": hexstr(accent), "accent_source": source,
+            "look": look, "look_id": look_id, "pin": pin and {"color": pin, "exact": True},
+            "accent": hexstr(accent), "accent_source": source,
             "target": hexstr(target), "target_description": describe(target),
             "effect": config["effect"], "effect_source": config["effect_source"],
             "rainbow": config["rainbow"],
@@ -454,8 +744,9 @@ def cmd_status(args) -> int:
         print(json.dumps(status))
         return 0
     print(f"theme: {cfg.theme_slug() or 'unknown'} ({cfg.THEME_DIR})")
+    print(f"look: {look_id or json.dumps(look)}")
     if pin:
-        print(f"pin: {pin['color']}{' exact' if pin['exact'] else ''} (overrides the theme)")
+        print(f"pin: {pin} exact (overrides the theme)")
     print(f"accent: {hexstr(accent)} ({source})")
     print(f"target: {hexstr(target)} {describe(target)}")
     print(f"effect: {config['effect']} ({config['effect_source']})")
@@ -473,34 +764,59 @@ def cmd_status(args) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser():
+    import argparse             # slow to import, and the widget's status has no use for it
     p = argparse.ArgumentParser(prog="f75ctl theme",
-                                description="Follow the active Omarchy theme on an AULA F75 Max.")
+                                description="Show a look on an AULA F75 Max, in the colours "
+                                "of the active Omarchy theme.")
     sub = p.add_subparsers(dest="command", required=True)
     strict = argparse.ArgumentParser(add_help=False)
     strict.add_argument("--strict", action="store_true",
                         help=f"exit {EXIT_SKIPPED} when nothing was applied because the keyboard "
                         "is missing or busy (default: 0, which the hook and service rely on)")
-    a = sub.add_parser("apply", help="apply the current theme colour", parents=[strict])
+    a = sub.add_parser("apply", help="show the current look", parents=[strict])
     a.add_argument("theme", nargs="?", help="theme name for logging")
     a.add_argument("--dry-run", action="store_true", help="print the target colour only")
-    a.add_argument("--color", help="use this colour instead of the theme accent")
+    a.add_argument("--color", help="show this colour until the next theme change")
     a.add_argument("--exact", action="store_true", help="with --color, use it as written")
     a.add_argument("--pin", action="store_true",
-                   help="with --color, keep it across theme changes until `unpin`")
+                   help="with --color, keep it as the look, across theme changes")
     a.add_argument("--unpin", action="store_true",
-                   help="clear the pin after a successful apply (not with --pin)")
+                   help="afterwards, forget a colour kept with --pin (not with --pin)")
     a.add_argument("--brightness", type=int, help="force a brightness level 1-5")
     a.add_argument("--stored-brightness", action="store_true",
                    help="use the last applied brightness instead of reading it from the keys")
     a.add_argument("--verify", action="store_true", help="read the keys back afterwards (wired)")
-    a.set_defaults(func=cmd_apply)
-    e = sub.add_parser("set-effect", help="show the accent as this effect and apply "
+    # keep_picked: a colour chosen for now survives a change of motion or brightness.
+    # edit: the look is being edited in the panel (see _write)
+    a.set_defaults(func=cmd_apply, keep_picked=False, edit=False)
+    k = sub.add_parser("look", help="show a look and keep it (no argument: print the current "
+                       "one)", parents=[strict])
+    k.add_argument("look", nargs="?", metavar="ID|JSON|next|previous",
+                   help="a look from `looks`, or a look object")
+    k.set_defaults(func=cmd_look)
+    k = sub.add_parser("looks", help="list the built-in and saved looks (* = current)")
+    k.add_argument("--json", action="store_true")
+    k.set_defaults(func=cmd_looks)
+    k = sub.add_parser("save-look", help="save the current look and motion; prints its id")
+    k.add_argument("name")
+    k.set_defaults(func=cmd_save_look)
+    k = sub.add_parser("rename-look", help="rename a saved look (the id stays)")
+    k.add_argument("id")
+    k.add_argument("name")
+    k.set_defaults(func=cmd_rename_look)
+    k = sub.add_parser("delete-look", help="delete a saved look")
+    k.add_argument("id")
+    k.set_defaults(func=cmd_delete_look)
+    e = sub.add_parser("set-effect", help="show the look's main colour as this effect and apply "
                        "(\"default\" returns to the config's effect)", parents=[strict])
     e.add_argument("effect", choices=["default", *[m for m in lighting.MODES
                                                    if m not in cfg.NO_COLOR_EFFECTS]])
     e.add_argument("--speed", type=int, choices=range(6), help="effect speed 0-5")
     e.set_defaults(func=cmd_set_effect)
+    v = sub.add_parser("set-speed", help="effect speed 0-5, and apply", parents=[strict])
+    v.add_argument("speed", type=int, choices=range(6))
+    v.set_defaults(func=cmd_set_speed)
     r = sub.add_parser("set-rainbow", help="turn the firmware's rainbow flag on or off for the "
                        "current effect, and apply", parents=[strict])
     r.add_argument("state", choices=["on", "off"])
@@ -511,12 +827,12 @@ def build_parser() -> argparse.ArgumentParser:
     t.set_defaults(func=cmd_set_transition)
     sub.add_parser("palette", help="the theme's colours as the keys would show them").set_defaults(
         func=cmd_palette)
-    sub.add_parser("reset", help="clear the pin, the rainbow and a picked colour, apply the "
-                   "theme colour", parents=[strict]).set_defaults(func=cmd_reset)
+    sub.add_parser("reset", help="back to the theme's one colour, without the rainbow",
+                   parents=[strict]).set_defaults(func=cmd_reset)
     c = sub.add_parser("choices", help="the effect, bar and background names (JSON)")
     c.add_argument("--json", action="store_true", help="accepted for clarity; always JSON")
     c.set_defaults(func=cmd_choices)
-    sub.add_parser("unpin", help="clear the pinned colour (does not apply)").set_defaults(
+    sub.add_parser("unpin", help="forget a colour kept with --pin (does not apply)").set_defaults(
         func=cmd_unpin)
     sub.add_parser("read", help="dump the live LED table (wired)").set_defaults(func=cmd_read)
     s = sub.add_parser("status", help="show theme, target and state")

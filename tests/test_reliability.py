@@ -16,6 +16,10 @@ from test_theme import FakeKb
 RED, BLUE = (255, 0, 0), (0, 0, 255)
 
 
+def every(rgb):
+    return dict.fromkeys(KEY_SLOTS, rgb)
+
+
 class FlakyDevice:
     """A hidraw stand-in that acks everything, except the calls listed in `faults`:
     {call number: "nak" or an errno}, counting set_feature calls from 1."""
@@ -96,7 +100,7 @@ class LostPackets(NoSleep):
     def test_a_stalled_first_frame_still_sets_the_colour(self):
         dev = FlakyDevice({3: errno.ETIMEDOUT})
         effect = lighting.Effect("static", BLUE)
-        transition.run(wired(dev), RED, BLUE, effect, "wave", 0.1)
+        transition.run(wired(dev), every(RED), every(BLUE), effect, "wave", 0.1)
         self.assertIn(effect.payload(), [p[:16] for p in dev.sent])
 
     def test_an_unplugged_keyboard_is_not_retried(self):
@@ -109,7 +113,7 @@ class LostPackets(NoSleep):
         # call 11 is the first packet after the opening frame (10 packets)
         dev = FlakyDevice({11: "nak"})
         effect = lighting.Effect("static", BLUE)
-        transition.run(wired(dev), RED, BLUE, effect, "wave", 0.1)
+        transition.run(wired(dev), every(RED), every(BLUE), effect, "wave", 0.1)
         self.assertIn(effect.payload(), [p[:16] for p in dev.sent])
         self.assertEqual(dev.sent[-1][:2], b"\x04\xf0")
 
@@ -215,7 +219,7 @@ class ApplyRobust(test_theme.Isolated):
 
     def test_colour_pinned_while_waiting_is_kept(self):
         kb = FakeKb("wireless")
-        with self.waiting(kb, lambda: cfg.save_pin("#00ff00", True)):
+        with self.waiting(kb, lambda: self.pin("#00ff00")):
             self.run_main("apply")
         self.assertEqual(kb.lit[-1].color, (0, 255, 0))
         self.assertEqual(cfg.load_state()["target"], "#00FF00")

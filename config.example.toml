@@ -41,8 +41,9 @@ effect = "static"
 speed = 3
 direction = 0
 
-# How the keys change from one static colour to the next over the USB cable: "wave" (left
-# to right), "explode" (out from the middle), "fade", or "none".  The dongle and animated
+# How the keys change from one still look to the next over the USB cable: "wave" (the way the
+# new look runs: down for a fade that goes down, out from the middle for one that goes out),
+# "explode" (always out from the middle), "fade", or "none".  The dongle and animated
 # effects always change at once.  The keys briefly go dark as the animation starts; that
 # is the keyboard switching to streamed frames and can't be avoided.
 transition = "wave"

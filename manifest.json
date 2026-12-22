@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "beyond.aula-f75",
   "name": "AULA F75 Max",
-  "version": "2.0.0",
+  "version": "3.1.0",
   "author": "beyond",
   "license": "MIT",
-  "description": "Control the AULA F75 Max keyboard: theme accent colour, brightness, effects and a music visualiser",
+  "description": "Colours for every key of the AULA F75 Max: looks that follow your theme, your own painted ones, effects and a music visualiser",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "AULA F75 Max",
-    "description": "Keyboard icon that opens a panel to set the AULA F75 Max colour, brightness, effect and music visualiser",
+    "description": "Keyboard icon that opens a panel to pick or paint a look for the AULA F75 Max, and set brightness, motion and music",
     "category": "Hardware",
     "allowMultiple": false,
     "defaultSection": "right",

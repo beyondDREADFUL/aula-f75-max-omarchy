@@ -7,6 +7,7 @@ colours to effects, and run live-frame colours through calibrate() to match them
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 
 from .layout import KEY_SLOTS, SLOTS
@@ -47,6 +48,11 @@ class Effect:
                       self.direction, 0, 0, 0xAA, 0x55])
 
 
+def pattern(brightness: int = 5) -> Effect:
+    """The effect that shows the stored per-key table, at this level."""
+    return Effect("custom", (0, 0, 0), brightness, 0)
+
+
 def color_table(colors: dict[int, tuple[int, int, int]], default=(0, 0, 0)) -> bytes:
     """576-byte per-key table (0x23 / dongle 14): [slot, R, G, B] per key slot, aa 55 at
     the end. colors: {slot: rgb}; keys not listed get default."""
@@ -69,3 +75,30 @@ def infer_brightness(stored, rgb) -> int | None:
     error, level = min((sum(abs(a - b) for a, b in zip(stored, calibrate(rgb, lv))), lv)
                        for lv in range(1, 6))
     return level if error <= 12 else None
+
+
+def _tells_level(rgb) -> bool:
+    """Whether the colour is bright enough for its stored value to differ between levels by
+    more than the model's error; levels 3 and 4 are the closest."""
+    return sum(calibrate(rgb, 4)) - sum(calibrate(rgb, 3)) >= 3
+
+
+def infer_level(stored: dict, colors: dict) -> int | None:
+    """The brightness level at which the keys in `stored` ({slot: rgb} read back) show
+    `colors`. Each key votes for its own best level and four in five must agree, so a few odd
+    keys don't matter. None when they don't agree, or when every colour is too dark to tell."""
+    votes = [infer_brightness(stored[s], colors[s]) if any(stored[s]) else None
+             for s in stored if s in colors and _tells_level(colors[s])]
+    if not votes:
+        return None
+    level, count = Counter(votes).most_common(1)[0]
+    return level if count >= 0.8 * len(votes) else None
+
+
+def share_shown(stored: dict, colors: dict, brightness: int, tolerance: int) -> float:
+    """The share of the keys in `stored` that show `colors` at this level, within a summed
+    channel difference of `tolerance`."""
+    keys = [s for s in stored if s in colors]
+    good = sum(sum(abs(a - b) for a, b in zip(stored[s], calibrate(colors[s], brightness)))
+               <= tolerance for s in keys)
+    return good / len(keys) if keys else 0.0
