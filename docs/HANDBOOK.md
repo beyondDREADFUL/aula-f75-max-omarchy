@@ -533,6 +533,50 @@ f75ctl --dry-run light static -c 00ff00     # see the packets
 f75ctl music --test --seconds 5             # bars must move the whole time
 ```
 
+### 12.1 What goes where
+
+| Path | Installs to | Purpose |
+|---|---|---|
+| `aula_f75/` | `~/.local/share/aula-f75` | The protocol library (Python standard library only) |
+| `theme/` | `~/.local/share/aula-f75` | `f75ctl theme`: the looks, the theme's colours, and setting the keyboard |
+| `bin/f75ctl` | `~/.local/bin` | The command line |
+| `bin/f75ctl-theme-queue` | `~/.local/bin` | Debounced dispatch, so switching themes never waits on the keyboard |
+| `hooks/aula-f75.sh` | `~/.config/omarchy/hooks/{theme-set.d,post-boot.d}` | Runs the queue on a theme change and at login |
+| `system/` | `/etc/udev/rules.d`, `/etc/systemd/system` | Access to the keyboard, and an apply on plug and unplug |
+| `config.example.toml` | `~/.config/omarchy/aula-f75/config.toml` | Settings; never overwritten |
+| `manifest.json`, `AulaF75.qml`, `ui/`, `bin/aula-f75` | `~/.config/omarchy/plugins/beyond.aula-f75` | The bar widget |
+
+The first install enables the widget and restarts the shell, if `omarchy` and `jq` are there; later
+ones restart it only when the widget has changed. Uninstalling leaves the `aula` group
+(`sudo groupdel aula` removes it) and the backup Omarchy makes of the widget.
+
+**Resources:** a theme change, login or plug-in costs about 0.1 s of CPU and is done in about 1.5 s
+with the animation, 0.6 s without. The music bars with cava use about 4 % of one CPU core while
+they play.
+
+**Security:** the udev rule opens only the keyboard's command and LCD interfaces, to the `aula`
+group and the logged-in user. Anyone in that group can send commands to the keyboard, so keep it to
+yourself. The keyboard lock and state live in a private folder in your home.
+
+### 12.2 Upgrading from older versions
+
+Run `./install.sh` again.
+
+- **From version 2:** a colour kept with **Keep when the theme changes** becomes your look; the
+  effect, speed and brightness stay.
+- **From the `omarchy-keyboard-accent` names** (before 2026-10-24): config and state move to
+  `~/.config/omarchy/aula-f75` and `~/.local/state/omarchy/aula-f75`, the widget keeps its place in
+  the bar under its new id `beyond.aula-f75`, and the old commands, hooks, plugin and service are
+  removed. `omarchy-keyboard-accent ...` is now `f75ctl theme ...`; key bindings that call
+  `omarchy-shell beyond.keyboard-accent ...` need the new id.
+- **From v1:** `config.toml` keeps working; `underglow_correction`, `match_direct_zone` and
+  `wireless_color_order` are ignored. Accents without an override can look slightly different (§14).
+
+### 12.3 Pictures
+
+`dev/render` draws the panel to a picture without a running shell. `dev/pictures/make` draws the
+README's keyboards from the panel's own code.
+
 ---
 
 ## 13. Troubleshooting
