@@ -127,7 +127,9 @@ def roles(target: RGB, others: list[RGB]) -> dict[str, RGB]:
     if apart(turned, target) < DISTINCT / 2:         # a grey has no hue to turn
         turned = blend(target, (255, 140, 40), 0.6)
     second = min((c for c in others if apart(c, target) >= DISTINCT),
-                 key=lambda c: apart(c, target), default=soft)
+                 key=lambda c: apart(c, target), default=None)
+    if second is None:
+        second, soft = soft, blend(target, soft, 0.5)
     third = max((c for c in others if apart(c, target, second) >= DISTINCT),
                 key=lambda c: apart(c, target, second), default=turned)
     return {"accent": target, "second": second, "third": third, "soft": soft,

@@ -3,7 +3,7 @@
 # Nothing appears on the desktop, and the running shell and the keyboard are not touched.
 #
 #   dev/render FILE.qml OUT.png [--theme NAME] [--width N] [--scale N] [--set property=JSON]...
-#              [--wait MS]
+#              [--set property=@FILE.json]... [--wait MS]
 #
 # The item gets --width (default: its implicitWidth) and is drawn at its implicitHeight on the
 # theme's popup background. QML warnings and errors about the plugin's files are printed.
@@ -16,7 +16,12 @@ while (($#)); do
     --width) width=$2 ;;
     --scale) scale=$2 ;;
     --wait) wait=$2 ;;
-    --set) sets=$(jq -c --arg k "${2%%=*}" --arg v "${2#*=}" '. + {($k): ($v | try fromjson catch $v)}' <<<"$sets") ;;
+    --set)
+        if [[ ${2#*=} == @* ]]; then
+            sets=$(jq -c --arg k "${2%%=*}" --slurpfile v "${2#*=@}" '. + {($k): $v[0]}' <<<"$sets")
+        else
+            sets=$(jq -c --arg k "${2%%=*}" --arg v "${2#*=}" '. + {($k): ($v | try fromjson catch $v)}' <<<"$sets")
+        fi ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
     esac
     shift 2
@@ -83,6 +88,7 @@ HOME=$work/home XDG_CONFIG_HOME=$work/home/.config XDG_STATE_HOME=$work/home/.lo
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE= \
     timeout 25 quickshell -p "$work/config" --no-color >"$work/log" 2>&1 </dev/null
 grep -E 'RENDER_ERROR' "$work/log" | sed 's/^.*RENDER_ERROR /error: /'
+grep -oE 'PANEL_TEST .*' "$work/log" | cut -d' ' -f2-
 grep -E "^ *(WARN|ERROR)" "$work/log" | grep -F "$(dirname "$file")" | sort -u | head -20
 [[ -s $out ]] || { echo "nothing was drawn"; tail -5 "$work/log"; exit 1; }
 echo "$out $(grep -oE 'RENDER_SAVED [0-9x]+' "$work/log" | cut -d' ' -f2) (drawn at ${scale}x)"

@@ -307,7 +307,8 @@ class Transitions(unittest.TestCase):
         kb.frame = lambda colors: frames.append(colors)
         effect = lighting.Effect("static", (0, 0, 255))
         with unittest.mock.patch("time.sleep"):
-            transition.run(kb, (255, 0, 0), (0, 0, 255), effect, "wave", 0.5)
+            transition.run(kb, dict.fromkeys(KEY_SLOTS, (255, 0, 0)),
+                           dict.fromkeys(KEY_SLOTS, (0, 0, 255)), effect, "wave", 0.5)
         self.assertEqual(frames[0][1], lighting.calibrate((255, 0, 0)))
         self.assertEqual(frames[-1][1], lighting.calibrate((0, 0, 255)))
         self.assertEqual(kb.dev.features[0], "04 18")      # effect set after the first frame

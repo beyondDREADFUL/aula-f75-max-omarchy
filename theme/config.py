@@ -1,25 +1,38 @@
-"""Paths, config file and persisted state."""
+"""Paths, config file and persisted state.
+
+What the user chose is in look.json and effect.json (and looks.json, their saved looks); what
+the keyboard last showed is in state.json. A choice is written before it is applied, so a
+keyboard that is unplugged shows it when it comes back.
+"""
 from __future__ import annotations
 
+import fcntl
 import json
 import math
 import os
+import re
 import sys
-import tempfile
 import tomllib
+import unicodedata
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 from aula_f75.lighting import MODES
 from aula_f75.transition import STYLES
 
+from . import looks
+from .color import hexstr, parse_color, vivid
+
 HOME = Path.home()
 THEME_DIR = HOME / ".local/state/omarchy/current/theme"
 THEME_NAME_FILE = HOME / ".local/state/omarchy/current/theme.name"
 CONFIG_FILE = HOME / ".config/omarchy/aula-f75/config.toml"
+LOOKS_FILE = HOME / ".config/omarchy/aula-f75/looks.json"       # the user's saved looks
 STATE_DIR = HOME / ".local/state/omarchy/aula-f75"
 STATE_FILE = STATE_DIR / "state.json"
-PIN_FILE = STATE_DIR / "pin.json"
+LOOK_FILE = STATE_DIR / "look.json"      # the current look
+PIN_FILE = STATE_DIR / "pin.json"        # how a colour was kept before there were looks
 EFFECT_FILE = STATE_DIR / "effect.json"
 LOG_FILE = STATE_DIR / "theme.log"
 DEVICES_FILE = STATE_DIR / "devices"     # connected transports, watched by the bar widget
@@ -43,6 +56,9 @@ DEFAULTS = {
 }
 # effects that ignore the colour and would hide the accent
 NO_COLOR_EFFECTS = {"off", "custom"}
+MAX_SAVED = 40            # saved looks; each adds about 1 KB to the widget's status
+# words the look command takes beside an id
+RESERVED = {*looks.BUILTIN, "next", "previous"}
 
 
 def log(message: str) -> None:
@@ -123,15 +139,17 @@ def load_config(path: Path | None = None) -> dict:
 def _read_json(path: Path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    """Write text to path through a unique temp file in STATE_DIR (0600), so concurrent
-    writers never share a temp name; the temp file is removed on error."""
-    STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd, name = tempfile.mkstemp(dir=STATE_DIR, prefix=path.name + ".", suffix=".tmp")
+    """Write text to path through a unique temp file beside it (0600), so concurrent writers
+    never share a temp name; the temp file is removed on error."""
+    import tempfile             # slow to import, and reading the status writes nothing
+    path = path.resolve()       # a symlinked dotfile stays a symlink
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             os.fchmod(handle.fileno(), 0o600)
@@ -151,6 +169,29 @@ def _write_json(path: Path, data) -> None:
     _atomic_write(path, json.dumps(data, indent=2) + "\n")
 
 
+_held: set[str] = set()
+
+
+@contextmanager
+def locked(name: str = "choices.lock"):
+    """Hold a lock while files are read, changed and written: two widgets, a terminal and an
+    apply can do so at once. Nesting is fine. Never held while waiting for the keyboard."""
+    if name in _held:
+        yield
+        return
+    STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(STATE_DIR / name, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        _held.add(name)
+        yield
+    finally:
+        _held.discard(name)
+        os.close(fd)
+
+
+# ---- what the keyboard last showed ----------------------------------------------------------
+
 def load_state() -> dict:
     state = _read_json(STATE_FILE)
     return state if isinstance(state, dict) else {}
@@ -158,6 +199,14 @@ def load_state() -> dict:
 
 def save_state(state: dict) -> None:
     _write_json(STATE_FILE, state)
+
+
+def update_state(**changes) -> None:
+    """Change these fields and keep the rest. With none it only rewrites the file, which is
+    how the widgets learn that something else changed: this is the file they watch."""
+    with locked():
+        now = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        save_state({**load_state(), **changes, "updated_at": now})
 
 
 def save_devices(transports) -> None:
@@ -172,99 +221,176 @@ def save_devices(transports) -> None:
     _atomic_write(DEVICES_FILE, text)
 
 
-def load_pin() -> dict | None:
-    """The pinned colour, if any: {"color": "#RRGGBB", "exact": bool}."""
+# ---- the current look -----------------------------------------------------------------------
+
+def load_look(config: dict) -> tuple[dict, str]:
+    """(look, the id it was chosen by or ""). The theme's one colour if none was chosen."""
+    data = _read_json(LOOK_FILE)
+    if isinstance(data, dict):
+        try:
+            look = looks.clean(data.get("look"))
+            return look, data["id"] if isinstance(data.get("id"), str) else ""
+        except ValueError as exc:
+            log(f"look.json: {exc}; using the theme's colour")
     pin = _read_json(PIN_FILE)
-    if isinstance(pin, dict) and isinstance(pin.get("color"), str):
-        return {"color": pin["color"], "exact": bool(pin.get("exact"))}
-    return None
+    if isinstance(pin, dict):
+        try:
+            color = parse_color(pin.get("color"))
+            if not pin.get("exact"):
+                color = vivid(color, config)
+            return {"kind": "solid", "color": hexstr(color)}, ""
+        except ValueError as exc:
+            log(f"pin.json: {exc}; ignored")
+    return looks.clean(looks.DEFAULT), "theme"
 
 
-def save_pin(color: str, exact: bool) -> None:
-    _write_json(PIN_FILE, {"color": color, "exact": exact})
+def save_look(look: dict, look_id: str = "") -> None:
+    """Make this the current look. It ends a one-off colour and replaces an old pin."""
+    with locked():
+        _write_json(LOOK_FILE, {"id": look_id, "look": look})
+        PIN_FILE.unlink(missing_ok=True)
+        update_state(picked=False)
 
 
-def clear_pin() -> None:
-    PIN_FILE.unlink(missing_ok=True)
+# ---- saved looks ----------------------------------------------------------------------------
+
+def clean_name(name) -> str:
+    """A name fit to show and store, or ValueError."""
+    name = " ".join(name.split()) if isinstance(name, str) else ""
+    if not name:
+        raise ValueError("a look needs a name")
+    if len(name) > looks.MAX_NAME:
+        raise ValueError(f"a name can have {looks.MAX_NAME} characters")
+    if not name.isprintable():
+        raise ValueError("the name has characters that can't be shown")
+    return name
+
+
+def _saved_look(raw) -> dict:
+    """An entry of looks.json with every field checked, or ValueError."""
+    if not isinstance(raw, dict):
+        raise ValueError("not an object")
+    look_id, effect, speed = raw.get("id"), raw.get("effect"), raw.get("speed")
+    if not isinstance(look_id, str) or not re.fullmatch(r"[a-z0-9-]{1,60}", look_id) \
+            or look_id in RESERVED:
+        raise ValueError(f"bad id {look_id!r}")
+    if not isinstance(effect, str) or effect not in MODES or effect in NO_COLOR_EFFECTS:
+        effect = "static"
+    return {"id": look_id, "name": clean_name(raw.get("name")),
+            "look": looks.clean(raw.get("look")),
+            "effect": effect, "speed": speed if type(speed) is int and 0 <= speed <= 5 else 3,
+            "rainbow": raw.get("rainbow") is True}
+
+
+def _read_looks() -> tuple[list[dict], bool]:
+    """(the saved looks that can be used, whether the file holds anything else)."""
+    data = _read_json(LOOKS_FILE)
+    raw = data.get("looks") if isinstance(data, dict) else None
+    if not isinstance(raw, list):
+        return [], LOOKS_FILE.exists()
+    found = {}
+    for entry in raw:
+        try:
+            entry = _saved_look(entry)
+        except ValueError:
+            continue
+        if len(found) < MAX_SAVED:
+            found.setdefault(entry["id"], entry)
+    return list(found.values()), len(found) != len(raw)
+
+
+def load_looks() -> list[dict]:
+    return _read_looks()[0]
+
+
+@contextmanager
+def edit_looks():
+    """The saved looks as a list to change in place; written back when the block ends."""
+    with locked():
+        saved, damaged = _read_looks()
+        yield saved
+        if damaged:             # the user's own work: keep what can't be read
+            real = LOOKS_FILE.resolve()
+            os.replace(real, real.with_name("looks.json.bad"))
+        _write_json(LOOKS_FILE, {"looks": saved})
+        update_state()
+
+
+def new_id(name: str, taken) -> str:
+    """An id made from the name, unlike every other look's."""
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    base = re.sub(r"[^a-z0-9]+", "-", plain)[:40].strip("-") or "look"
+    look_id, n = base, 1
+    while look_id in taken or look_id in RESERVED:
+        n += 1
+        look_id = f"{base}-{n}"
+    return look_id
+
+
+# ---- motion ---------------------------------------------------------------------------------
+
+def _motion() -> dict:
+    data = _read_json(EFFECT_FILE)
+    return data if isinstance(data, dict) else {}
 
 
 def effect_override() -> dict:
     """The effect and speed chosen in the widget, which take precedence over [lighting]:
     {"effect": name, "speed": 0-5, "transition": style, "rainbow": True}, a key missing when
     not chosen. The rainbow is a flag on whatever effect runs (not off or custom)."""
-    data = _read_json(EFFECT_FILE)
-    if not isinstance(data, dict):
-        return {}
-    chosen = {}
-    if data.get("effect") in MODES and data["effect"] not in NO_COLOR_EFFECTS:
-        chosen["effect"] = data["effect"]
-    if isinstance(data.get("speed"), int) and 0 <= data["speed"] <= 5:
-        chosen["speed"] = data["speed"]
-    if data.get("transition") in STYLES:
-        chosen["transition"] = data["transition"]
+    data, chosen = _motion(), {}
+    effect, speed, style = (data.get(k) for k in ("effect", "speed", "transition"))
+    if isinstance(effect, str) and effect in MODES and effect not in NO_COLOR_EFFECTS:
+        chosen["effect"] = effect
+    if type(speed) is int and 0 <= speed <= 5:
+        chosen["speed"] = speed
+    if style in STYLES:
+        chosen["transition"] = style
     if data.get("rainbow") is True:
         chosen["rainbow"] = True
     return chosen
 
 
+def _save_motion(**changes) -> None:
+    """Set these fields of effect.json, or remove those that are None."""
+    with locked():
+        data = {k: v for k, v in {**effect_override(), **changes}.items() if v is not None}
+        if data == _motion():
+            return
+        if data:
+            _write_json(EFFECT_FILE, data)
+        else:
+            EFFECT_FILE.unlink(missing_ok=True)
+
+
 def save_transition(style: str) -> None:
-    """Store the widget's transition style, keeping its effect choice."""
-    data = _read_data()
-    data["transition"] = style
-    _write_json(EFFECT_FILE, data)
+    _save_motion(transition=style)
 
 
-def _store(data: dict) -> None:
-    if data:
-        _write_json(EFFECT_FILE, data)
+def save_speed(speed: int) -> None:
+    _save_motion(speed=speed)
+
+
+def save_effect(name: str | None, speed: int | None = None) -> None:
+    """The effect, and its speed unless None; no name goes back to the config's for both."""
+    if name is None:
+        _save_motion(effect=None, speed=None)
     else:
-        EFFECT_FILE.unlink(missing_ok=True)
-
-
-def _read_data() -> dict:
-    data = _read_json(EFFECT_FILE)
-    return data if isinstance(data, dict) else {}
-
-
-def clear_rainbow() -> None:
-    """Turn the rainbow off. The effect, speed and transition stay."""
-    data = _read_data()
-    if data.pop("rainbow", None) is not None:
-        _store(data)
+        _save_motion(effect=name, **({} if speed is None else {"speed": speed}))
 
 
 def save_rainbow(on: bool, speed: int | None = None) -> None:
     """Set or clear the rainbow flag. Turning it on with no saved effect saves the config's
     effect, so the current effect is kept. The transition and speed are kept."""
-    data = _read_data()
-    if on:
-        data["rainbow"] = True
-        if data.get("effect") not in MODES or data["effect"] in NO_COLOR_EFFECTS:
-            data["effect"] = load_config()["effect"]
-    else:
-        data.pop("rainbow", None)
+    changes = {"rainbow": True if on else None}
+    if on and "effect" not in effect_override():
+        changes["effect"] = load_config()["effect"]
     if speed is not None:
-        data["speed"] = min(max(int(speed), 0), 5)
-    _store(data)
+        changes["speed"] = speed
+    _save_motion(**changes)
 
 
-def save_effect(name: str | None, speed: int | None = None) -> None:
-    """Store the widget's effect (and speed), or None to go back to the config. The
-    transition choice and the rainbow flag are kept."""
-    old = effect_override()
-    data = {}
-    if name is not None:
-        data["effect"] = name
-        if speed is not None:
-            data["speed"] = min(max(int(speed), 0), 5)
-        elif "speed" in old:
-            data["speed"] = old["speed"]       # changing the effect keeps the chosen speed
-    if old.get("rainbow"):
-        data["rainbow"] = True
-    if "transition" in old:
-        data["transition"] = old["transition"]
-    _store(data)
-
+# ---- the theme ------------------------------------------------------------------------------
 
 def theme_slug() -> str | None:
     try:
@@ -273,9 +399,13 @@ def theme_slug() -> str | None:
         return None
 
 
+def theme_colors() -> dict:
+    return tomllib.loads((THEME_DIR / "colors.toml").read_text(encoding="utf-8"))
+
+
 def theme_accent() -> tuple[str, str]:
     """(colour string, key it came from) from the active theme's colors.toml."""
-    data = tomllib.loads((THEME_DIR / "colors.toml").read_text(encoding="utf-8"))
+    data = theme_colors()
     for key in ("accent", "blue", "magenta", "red"):
         if isinstance(data.get(key), str):
             return data[key], key

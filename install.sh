@@ -28,7 +28,7 @@ root() {
 # python 3.11+ is required (tomllib); stop before installing anything that can't run
 /usr/bin/python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null \
     || { echo "python 3.11 or newer is required: sudo pacman -S python" >&2; exit 1; }
-command -v jq >/dev/null || echo "warning: jq not found; the bar widget needs it: sudo pacman -S jq" >&2
+command -v jq >/dev/null || echo "warning: jq not found; install.sh needs it to enable the bar widget: sudo pacman -S jq" >&2
 
 # ---- move an install made under the old names ----
 # config (theme colours) and state (pin, effect, brightness) keep their contents
@@ -73,6 +73,8 @@ plug="$HOME/.config/omarchy/plugins/beyond.aula-f75"
 if [ "$(cd "$plug" 2>/dev/null && pwd -P)" != "$(cd "$here" && pwd -P)" ]; then
     run mkdir -p "$plug/bin"
     run cp "$here/manifest.json" "$here/AulaF75.qml" "$plug/"
+    run rm -rf "$plug/ui"           # as a whole, so removed files don't linger
+    run cp -r "$here/ui" "$plug/"
     run cp "$here/bin/aula-f75" "$plug/bin/"
 fi
 run chmod +x "$plug/bin/aula-f75"

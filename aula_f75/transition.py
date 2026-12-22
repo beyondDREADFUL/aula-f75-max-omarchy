@@ -1,10 +1,12 @@
-"""Animated colour changes, streamed as live frames (cable only).
+"""Animated changes from one set of key colours to another, streamed as live frames (cable
+only).
 
-Order matters (seen on the keyboard): the first frame shows the old colour so the keyboard
-displays live frames, then the new effect is set at live-frame pacing so it fits between two
-frames, then the animation runs. When the frames stop, the keyboard is already on the new
-effect, so neither end flashes. Setting the effect at the normal 35 ms pacing, or after the
-animation, showed the new or the old colour for a moment.
+Order matters (seen on the keyboard): the first frame shows the old colours so the keyboard
+displays live frames, then the new state (a static effect, or a colour table and the effect
+that shows it) is set at live-frame pacing so it fits between two frames, then the animation
+runs. When the frames stop, the keyboard is already on the new state, so neither end flashes.
+Setting it at the normal 35 ms pacing, or after the animation, showed the new or the old
+colour for a moment.
 """
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ import time
 
 from .device import Rejected
 from .layout import COLS, POS, ROWS
-from .lighting import Effect, calibrate
+from .lighting import Effect, calibrate, color_table
 
 STYLES = ["none", "fade", "wave", "explode"]
 FPS = 20
@@ -39,21 +41,29 @@ def mix(style: str, slot: int, t: float, old, new) -> tuple[int, int, int]:
     return tuple(round(a + (b - a) * k) for a, b in zip(old, new))
 
 
+def show(kb, new, effect: Effect, **pacing) -> None:
+    """Show `effect`; the custom one with `new` ({slot: rgb}) as its table."""
+    if effect.mode == "custom":
+        kb.key_colors(color_table(new), effect.brightness, **pacing)
+    else:
+        kb.light(effect, **pacing)
+
+
 def run(kb, old, new, effect: Effect, style: str = "wave", seconds: float = 1.0) -> None:
-    """Change the keys from `old` to `new` with an animation, ending on `effect` (which
-    should show `new`). kb must be wired; style "none" just sets the effect."""
+    """Change the keys from `old` to `new` ({slot: rgb}, every key) with an animation, ending
+    on `effect`, which should show `new` (see show). kb must be wired; style "none" just sets
+    the effect."""
     if style == "none" or kb.transport != "wired":
-        kb.light(effect)
+        show(kb, new, effect)
         return
     level = effect.brightness
-    try:
-        kb.frame({s: calibrate(old, level) for s in POS})
-        kb.light(effect, fast=True)
-    except Rejected:
-        kb.light(effect)            # with its retries; the colour matters, not the animation
-        return
     n = max(2, round(seconds * FPS))
-    for i in range(n + 1):
-        start = time.time()
-        kb.frame({s: calibrate(mix(style, s, i / n, old, new), level) for s in POS})
-        time.sleep(max(0, 1 / FPS - (time.time() - start)))
+    try:
+        kb.frame({s: calibrate(old[s], level) for s in POS})
+        show(kb, new, effect, fast=True)
+        for i in range(n + 1):
+            start = time.time()
+            kb.frame({s: calibrate(mix(style, s, i / n, old[s], new[s]), level) for s in POS})
+            time.sleep(max(0, 1 / FPS - (time.time() - start)))
+    except Rejected:
+        show(kb, new, effect)       # with its retries; the colours matter, not the animation
