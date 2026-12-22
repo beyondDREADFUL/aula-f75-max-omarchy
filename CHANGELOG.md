@@ -8,6 +8,7 @@
   to full brightness.
 - A dropped packet costs the music one frame instead of ending it, and when music does stop on
   an error the theme colour comes back.
+- `f75ctl --dry-run music` no longer applies the theme to the keyboard when it ends.
 - An apply that waited for another one no longer undoes the colour, pin or brightness the
   other one set.
 - A colour that can't be read (`apply --color nope`) leaves the rainbow on.

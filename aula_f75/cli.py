@@ -133,6 +133,8 @@ def cmd_music(kb, a):
 
 
 def _after_music(a):
+    if a.dry_run:
+        return          # the two ways below open the real keyboard
     if a.after == "theme":
         # hand the keyboard back to the theme accent (also applies a theme change that was
         # deferred while music held the keyboard). The LED table still holds the last frame at

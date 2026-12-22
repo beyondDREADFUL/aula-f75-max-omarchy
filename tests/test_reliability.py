@@ -182,6 +182,16 @@ class MusicHandback(unittest.TestCase):
     def test_the_theme_comes_back_after_an_error(self):
         self.music(error=OSError(errno.EPIPE, "Broken pipe")).assert_called_once()
 
+    def test_a_dry_run_leaves_the_keyboard_alone(self):
+        for after in ("theme", "static"):
+            with redirect_stdout(io.StringIO()), \
+                    mock.patch.object(cli, "open_keyboard") as opened, \
+                    mock.patch.object(controller, "main") as theme:
+                self.assertEqual(cli.main(["--dry-run", "music", "--test", "--seconds", "0.1",
+                                           "--after", after]), 0)
+            opened.assert_not_called()
+            theme.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
