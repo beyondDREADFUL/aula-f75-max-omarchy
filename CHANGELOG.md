@@ -10,6 +10,20 @@
   widget from a bar group it was alone in, without touching ids that start the same.
 - `uninstall.sh --purge` waits for the music to stop, so its state doesn't come back, and a
   plain uninstall says where Omarchy put the widget's backup.
+## 2026-12-22 (keyboard reliability)
+- A theme change is no longer lost when the keyboard rejects or drops a packet. A half-sent
+  transaction makes it reject everything for about 2.2 s, longer than the single retry waited;
+  reading the brightness and starting a colour transition weren't retried at all.
+- Music keeps the brightness: with the theme colour behind the bars, stopping it set the keys
+  to full brightness.
+- A dropped packet costs the music one frame instead of ending it, and when music does stop on
+  an error the theme colour comes back.
+- `f75ctl --dry-run music` no longer applies the theme to the keyboard when it ends.
+- An apply that waited for another one no longer undoes the colour, pin or brightness the
+  other one set.
+- With the dongle plugged in but the keyboard off or not on 2.4G, a theme change was logged as
+  ok and `f75ctl light` said nothing. Now it says the keyboard isn't answering.
+- A colour that can't be read (`apply --color nope`) leaves the rainbow on.
 
 ## 2026-10-27 (widget design)
 - The panel is redesigned around one status line: a colour chip, what the keys show

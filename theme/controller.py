@@ -157,15 +157,25 @@ def theme_palette(config: dict, colors: dict, first=None) -> list[tuple[str, str
     return out
 
 
-def _resolve_and_pin(args, config):
-    """(target, accent, source) for this apply; saves a --pin colour first."""
-    color, exact = args.color, args.exact
-    if color and args.pin and not args.dry_run:
-        parse_color(color)
-        cfg.save_pin(color, exact)
-    elif not color and (pin := cfg.load_pin()):
-        color, exact = pin["color"], pin["exact"]
-    return resolve_target(config, color, exact)
+class _Plan:
+    """What this apply should show, from the files as they are now."""
+
+    def __init__(self, args):
+        self.config = config = load_config()
+        self.state = state = cfg.load_state()
+        color, exact = args.color, args.exact
+        if not color and (pin := cfg.load_pin()):
+            color, exact = pin["color"], pin["exact"]
+            self.picked = False
+        elif not color and getattr(args, "keep_picked", False) and state.get("picked"):
+            color, exact = state.get("target"), True
+            self.picked = bool(color)
+        else:
+            self.picked = bool(color)
+        self.theme = cfg.theme_slug() or args.theme or state.get("theme") or "unknown"
+        self.target, self.accent, self.source = resolve_target(config, color, exact)
+        self.summary = (f"theme={self.theme} accent={hexstr(self.accent)} ({self.source}) "
+                        f"target={hexstr(self.target)} {describe(self.target)}")
 
 
 def _record_devices() -> None:
@@ -176,14 +186,14 @@ def _record_devices() -> None:
         cfg.log(f"could not write {cfg.DEVICES_FILE}: {exc}")
 
 
-def _hand_to_music(args, summary) -> bool:
+def _hand_to_music(args, plan) -> bool:
     """True if the music visualiser took the new colour."""
-    if (not args.color or args.pin) and (pid := music_following_theme()):
+    if (not plan.picked or args.pin) and (pid := music_following_theme()):
         # music holds the keyboard: have it reload the background colour between frames,
         # instead of waiting 15 s for the lock; it applies the theme itself when it stops
         try:
             os.kill(pid, signal.SIGHUP)
-            cfg.log(f"{summary} result=music background")
+            cfg.log(f"{plan.summary} result=music background")
             return True
         except OSError:
             pass
@@ -225,10 +235,15 @@ def _choose_brightness(args, kb, state, config) -> int:
         return min(max(args.brightness, 1), 5)
     if config["rainbow"]:
         return stored       # a still rainbow isn't uniform, so the keys would read wrong
+    if getattr(args, "stored_brightness", False):
+        return stored
     if kb.transport == "wired" and state.get("effect", "static") == "static":
         # only a static colour can be read back: an animated effect shows the keys
         # dimmed part of the time, which would read as a lower level
-        return live_brightness(kb, _last_target(state), stored)
+        try:
+            return live_brightness(kb, _last_target(state), stored)
+        except Rejected as exc:
+            cfg.log(f"could not read the brightness, using {stored}: {exc}")
     return stored
 
 
@@ -257,52 +272,57 @@ def _write(args, kb, state, config, target, brightness) -> str:
     return "skipped"
 
 
-def _save_and_log(kb, summary, theme, accent, source, target, brightness, config, verified,
-                  picked=False):
+def _save_and_log(kb, plan, brightness, verified):
+    config = plan.config
     cfg.save_state({
-        "version": STATE_VERSION, "theme": theme, "accent": hexstr(accent),
-        "accent_source": source, "target": hexstr(target), "target_rgb": list(target),
+        "version": STATE_VERSION, "theme": plan.theme, "accent": hexstr(plan.accent),
+        "accent_source": plan.source, "target": hexstr(plan.target),
+        "target_rgb": list(plan.target),
         "brightness": brightness, "effect": config["effect"], "rainbow": config["rainbow"],
-        "picked": picked,       # a colour chosen by hand: effect, speed and brightness keep it
+        "picked": plan.picked,       # a colour chosen by hand: effect, speed and brightness keep it
         "transport": kb.transport,
         "device_path": kb.path, "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
     })
-    cfg.log(f"{summary} brightness={brightness} effect={config['effect']} "
+    cfg.log(f"{plan.summary} brightness={brightness} effect={config['effect']} "
             f"transport={kb.transport} verified={verified} result=ok")
 
 
 def cmd_apply(args) -> int:
-    if not args.dry_run:
-        _record_devices()
-        if args.color and not getattr(args, "keep_rainbow", False):
-            cfg.clear_rainbow()     # a colour picked on purpose replaces the rainbow
-    config = load_config()
-    state = cfg.load_state()
-    theme = cfg.theme_slug() or args.theme or state.get("theme") or "unknown"
     try:
-        target, accent, source = _resolve_and_pin(args, config)
+        if args.color:
+            parse_color(args.color)     # before it replaces the rainbow or the pin
+        if not args.dry_run:
+            _record_devices()
+            if args.color:
+                cfg.clear_rainbow()     # a colour picked on purpose replaces the rainbow
+                if args.pin:
+                    cfg.save_pin(args.color, args.exact)
+        plan = _Plan(args)
     except (ValueError, OSError, RuntimeError) as exc:
         cfg.log(f"apply failed: {exc}")
         return 1
-    summary = (f"theme={theme} accent={hexstr(accent)} ({source}) target={hexstr(target)} "
-               f"{describe(target)}")
     if args.dry_run:
-        print(summary)
+        print(plan.summary)
         return 0
-    if _hand_to_music(args, summary):
+    if _hand_to_music(args, plan):
         return 0
-    kb = _open_logged(config, summary, getattr(args, "strict", False))
+    kb = _open_logged(plan.config, plan.summary, getattr(args, "strict", False))
     if isinstance(kb, int):
         return kb
     try:
         with kb:
-            brightness = _choose_brightness(args, kb, state, config)
-            verified = _write(args, kb, state, config, target, brightness)
-    except (Rejected, OSError) as exc:
-        cfg.log(f"{summary} transport={kb.transport} result=failed ({exc})")
+            # another apply may have run while this one waited for the keyboard: a colour,
+            # effect or brightness it set must not be undone by what was read before
+            plan = _Plan(args)
+            brightness = _choose_brightness(args, kb, plan.state, plan.config)
+            verified = _write(args, kb, plan.state, plan.config, plan.target, brightness)
+            _save_and_log(kb, plan, brightness, verified)
+    except NotFound as exc:         # the dongle is in, but the keyboard is off or on another mode
+        cfg.log(f"{plan.summary} transport={kb.transport} result=skipped ({exc})")
+        return EXIT_SKIPPED if getattr(args, "strict", False) else 0
+    except (Rejected, OSError, ValueError, RuntimeError) as exc:
+        cfg.log(f"{plan.summary} transport={kb.transport} result=failed ({exc})")
         return 1
-    _save_and_log(kb, summary, theme, accent, source, target, brightness, config, verified,
-                  picked=bool(args.color))
     if verified == "False":
         return 1
     if getattr(args, "unpin", False) and not args.pin:
@@ -316,10 +336,7 @@ def _reapply(brightness=None, strict=False) -> int:
     args = build_parser().parse_args(["apply"])
     args.brightness = brightness
     args.strict = strict
-    state = cfg.load_state()
-    if state.get("picked") and cfg.load_pin() is None and state.get("target"):
-        args.color, args.exact = state["target"], True
-        args.keep_rainbow = True    # the colour is only being re-sent, not chosen again
+    args.keep_picked = True
     return cmd_apply(args)
 
 
@@ -474,6 +491,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--unpin", action="store_true",
                    help="clear the pin after a successful apply (not with --pin)")
     a.add_argument("--brightness", type=int, help="force a brightness level 1-5")
+    a.add_argument("--stored-brightness", action="store_true",
+                   help="use the last applied brightness instead of reading it from the keys")
     a.add_argument("--verify", action="store_true", help="read the keys back afterwards (wired)")
     a.set_defaults(func=cmd_apply)
     e = sub.add_parser("set-effect", help="show the accent as this effect and apply "
