@@ -53,6 +53,8 @@ def macro_blob(macros, delay_ms: int = 100) -> bytes:
     body, offsets = bytearray(), []
     for steps in macros:
         offsets.append(MACRO_SLOTS * 4 + len(body))
+        if offsets[-1] > 0xFFFF:
+            raise ValueError("the macros are too long for the keyboard")
         events = []
         for combo in steps:
             events += [(KEYS[k][1], 0xB0) for k in combo]

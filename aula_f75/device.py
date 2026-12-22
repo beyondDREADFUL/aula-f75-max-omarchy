@@ -187,6 +187,8 @@ class Wired(Keyboard):
         self.transaction(0x27 if fn_layer else 0x11, table)
 
     def write_macros(self, blob):
+        if len(blob) > 255 * 64:         # the header counts packets in one byte
+            raise ValueError("the macros are too long for the keyboard")
         self.transaction(0x15, blob, apply=False, begin=0x19)
 
     def set_clock(self, payload):
@@ -216,14 +218,21 @@ class Wired(Keyboard):
                     raise
                 time.sleep(0.5)
 
+    # --dry-run replaces these two
+    def _screen_path(self):
+        return hidraw.find(*WIRED, SCREEN_IFACE)
+
+    def _open_screen(self, path):
+        return hidraw.Device(path)
+
     def upload_image(self, blob, frames, progress=None):
         chunks = len(blob) // CHUNK
-        path = hidraw.find(*WIRED, SCREEN_IFACE)
+        path = self._screen_path()
         if not path:
             raise NotFound(f"screen interface {SCREEN_IFACE} not found")
         self._send([0x04, 0x18])
         self._send([0x04, 0x72, frames, 0, 0, 0, 0, 0, chunks & 0xFF, chunks >> 8])
-        screen = hidraw.Device(path)
+        screen = self._open_screen(path)
         try:
             for i in range(chunks):
                 screen.write(blob[i * CHUNK:(i + 1) * CHUNK])
@@ -312,6 +321,8 @@ class Dongle(Keyboard):
         # 28-byte chunks with aa 55 at the very end
         used = len(blob[:-2].rstrip(b"\0"))
         total = used + 28
+        if total > 256 * 28:             # chunks are numbered in one byte
+            raise ValueError("the macros are too long for the dongle; use the USB cable")
         buf = bytearray((total + 27) // 28 * 28)
         buf[:used] = blob[:used]
         buf[-2:] = b"\xaa\x55"
