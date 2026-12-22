@@ -8,7 +8,10 @@
 // speed 0, and PACE is what each speed multiplies them by.
 var PACE = [1, 0.862, 0.724, 0.58, 0.437, 0.293]
 var FALL = 2.57                          // light a trail loses per second, at every speed
-var GAMMA = 1.8                          // a hue turns through its channels on this curve
+// The numbers are how much light an LED gives, and half the light still looks well lit. A screen
+// darkens much sooner, so without this every fade looks cut short and the motion too fast.
+var EYE = 1 / 2.2
+var GAMMA = 1.8 * EYE                    // a hue turns through its channels on the curve 1.8
 
 // A wave: the whole board dims and brightens, each key this much of a cycle (in %) later.
 var WAVES = {
@@ -125,6 +128,7 @@ function frame(effect, t, speed, colour, rainbow) {
   function lit(v, seed, turn) {          // seed, turn: which colour the rainbow gives it
     if (v <= 0) return "#000000"
     var c = !rainbow ? own : anyColour(seed, turn)
+    v = Math.pow(v, EYE)
     return Looks.hex([c[0] * v, c[1] * v, c[2] * v])
   }
   if (effect === "breath") {

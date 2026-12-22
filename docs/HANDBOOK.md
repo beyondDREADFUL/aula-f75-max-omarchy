@@ -230,6 +230,8 @@ The LED table (§3.3) follows a running effect, so it was read over and over whi
 draws the panel's previews from these numbers; replayed against the recordings the mean error is
 1-6 % of full light, most of it from the clock drifting over ten seconds.
 
+- These are amounts of light. The drawing raises them to 1/2.2 for the screen; without that a trail
+  looks lit for 0.2 s instead of 0.3 s, and the motion too fast.
 - One speed scale fits all: 1, 0.86, 0.72, 0.58, 0.44, 0.29 times the time at speed 0.
 - **Waves** (scrolling, outward, rolling, rotating): all keys dim to 10 % and back; a cycle takes
   3.0 s (scrolling, outward) or 2.4 s at speed 0. Under the rainbow they keep full light and only

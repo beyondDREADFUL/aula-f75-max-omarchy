@@ -4,7 +4,8 @@
 - **Point at a look, a motion or music bars and the drawn keyboard plays it**, before anything is
   sent to the keys. The arrows do the same in the gallery.
 - The keyboard's motions are drawn as it really does them: each was recorded from its live light
-  table. The five that wait for a key press are shown with made-up ones.
+  table, with fades that last as long to the eye as on the keys. The five that wait for a key
+  press are shown with made-up ones.
 - **A change runs the way the new look does**: Sunset from the top down, Ocean across the corner,
   Aurora from the left, Candy out from the middle. Looks made of areas change one area after the
   other, and one colour fades in. This is what `transition = "wave"` means now.
