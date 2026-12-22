@@ -23,6 +23,10 @@
 #                                       off, theme, spectrum-cycle or a solid colour.
 #                                       `music start off|theme` still sets the background.
 #   music   stop                        stop it; the keyboard returns to the theme colour
+#   music   toggle [as for start]       stop it if it runs, else start it
+#
+# While the visualiser runs, apply, reset, rainbow, effect and brightness fail at once: they
+# would wait for the keyboard, and the widget's next command (music stop) behind them.
 #
 # Exit codes of the controller with --strict, as used here: 0 applied, 3 nothing applied
 # because the keyboard is missing or busy (reported as {ok:false, error:...}), else failed.
@@ -140,6 +144,12 @@ done
 if [ ! -x "$F75CTL" ]; then
     fail "f75ctl is not installed: run install.sh (see README)"
 fi
+
+case "$command" in
+apply | reset | rainbow | effect | brightness)
+    music_pid >/dev/null && fail "music is driving the keys"
+    ;;
+esac
 
 case "$command" in
 status)
@@ -266,6 +276,10 @@ battery)
     ;;
 
 music)
+    if [ "${1:-}" = toggle ]; then
+        shift
+        if music_pid >/dev/null; then set -- stop; else set -- start "$@"; fi
+    fi
     case "${1:-}" in
     start)
         shift
@@ -323,7 +337,7 @@ music)
         rm -f "$MUSIC_PID"
         jq -nc '{ok: true, music: false}'
         ;;
-    *) fail "usage: music start [--bars NAME] [--background NAME] | music start off|theme | music stop" ;;
+    *) fail "usage: music start [--bars NAME] [--background NAME] | music start off|theme | music stop | music toggle" ;;
     esac
     ;;
 

@@ -6,7 +6,7 @@ Omarchy bar widget for the AULA F75 Max, built on `f75ctl theme` and
 - The bar shows a fixed keyboard icon in the bar's own colour, like the other icons. Left-click opens the panel,
   right-click returns the keyboard to the theme colour, and the scroll wheel changes
   the brightness one step per notch. The tooltip shows the colour, effect, brightness,
-  connection and whether music is on. While music plays, right-click and the wheel do nothing.
+  connection and whether music is on. While music plays, right-click and the wheel change nothing.
 - The icon dims when no keyboard is connected. With **Hide when disconnected**
   (Setup › Plugins, `hideWhenDisconnected`) it leaves the bar instead.
 - **Every choice applies at once**, except the hex field, which waits for Apply.

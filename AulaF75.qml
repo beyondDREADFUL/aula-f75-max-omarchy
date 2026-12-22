@@ -290,18 +290,7 @@ Panel {
     root.setColour(hex)
   }
 
-  // While the visualiser holds the keyboard a command would wait 15 s for it and hold up the
-  // ones behind it, "music stop" included. The panel locks these controls; the icon's wheel and
-  // right-click and the key bindings come through here.
-  function musicBlocks() {
-    if (!root.musicOn) return false
-    root.failed = true
-    root.message = "Music is driving the keys"
-    return true
-  }
-
   function resetToTheme() {
-    if (root.musicBlocks()) return
     root.rainbow = false
     root.previewHex = ""
     root.act(["reset"], "colour", "Returning to the theme colour…", "Back on the theme colour")
@@ -318,7 +307,6 @@ Panel {
   }
 
   function setBrightness(level) {
-    if (root.musicBlocks()) return
     level = Math.max(1, Math.min(5, level))
     root.brightness = level
     root.act(["brightness", String(level)], "brightness", "Brightness " + level + "…",
@@ -369,6 +357,13 @@ Panel {
                 : ["music", "stop"], "music",
              on ? "Starting the music visualiser…" : "Stopping the music visualiser…",
              on ? "Music on: bars follow the sound" : "Music off, back on the theme colour")
+  }
+
+  // The key binding: the helper knows whether music plays, this copy of the widget may not
+  // (it can be started from the panel on another monitor).
+  function toggleMusic() {
+    root.act(["music", "toggle", "--bars", root.musicBars, "--background", root.musicBackground],
+             "music", "Switching the music visualiser…", "Music visualiser switched")
   }
 
   // The value one step from `current` in `values` (direction -1 or 1), stopping at the ends.
@@ -477,7 +472,7 @@ Panel {
     function toggle(): void { root.toggle() }
     function refresh(): void { root.refresh() }
     function reset(): void { root.resetToTheme() }
-    function music(): void { root.setMusic(!root.musicOn) }
+    function music(): void { root.toggleMusic() }
     function brightness(level: int): void { root.setBrightness(level) }
     function brighter(): void { root.setBrightness(root.brightness + 1) }
     function dimmer(): void { root.setBrightness(root.brightness - 1) }
