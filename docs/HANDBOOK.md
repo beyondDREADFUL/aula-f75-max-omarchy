@@ -430,7 +430,7 @@ soft white that keeps their hue (warm if none); lightness is held in
 | `~/.config/omarchy/aula-f75/config.toml` | config (`config.example.toml` documents every key); never overwritten by install |
 | `~/.local/state/omarchy/aula-f75/state.json` | last apply: theme, accent, source, target, `target_rgb`, brightness, effect, `rainbow`, `picked` (a colour shown for now), transport, `keys` (what each key was given) and `table` (whether the keyboard should still hold that pattern) |
 | `.../look.json` | the current look and its id. A `pin.json` from version 2 is turned into one |
-| `~/.config/omarchy/aula-f75/looks.json` | the saved looks, at most 40. A file that can't be read is kept as `looks.json.bad` |
+| `~/.config/omarchy/aula-f75/looks.json` | the saved looks, at most 40. A file that can't be read is copied to `looks.json.bad` first |
 | `.../effect.json` | effect, speed, `rainbow` (bool, any effect except off and custom) and `transition` chosen in the widget (override `[lighting]`) |
 | `.../music.pid`, `music.log`, `music.background`, `music.bars` | the visualiser started from the widget: `music.pid` holds `PID STARTTIME` (both checked against the live process); `music.background` and `music.bars` are its two dropdown choices |
 | `.../devices` | connected transports (`wired`, `wireless`, both or `none`), written by every apply and watched by the widget |

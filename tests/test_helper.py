@@ -94,6 +94,16 @@ class Contract(Helper):
         self.ask("look", OWN)
         self.assertEqual(self.kb.events, ["table", "custom"])
 
+    def test_a_saved_look_without_its_motion(self):
+        self.ask("look", "sunset")
+        self.ask("effect", "breath", "1")
+        self.ask("save", "Night")
+        got = self.ask("look", "night")
+        self.assertEqual(got["effect"], "breath")
+        got = self.ask("look", json.dumps(got["look"]), "night")
+        self.assertEqual((got["lookId"], got["effect"]), ("night", "static"))
+        self.assertEqual(self.ask("look", OWN, "night")["lookId"], "")
+
     def test_battery(self):
         self.assertIn("dongle", self.error("battery"))
         self.present = {"wireless": "/dev/hidraw2"}
@@ -184,7 +194,9 @@ class Launcher(unittest.TestCase):
                         ["speed", "2"], ["look", "sunset"]):
             self.assertEqual(self.helper(*command),
                              {"ok": False, "error": "music is driving the keys"})
-        self.assertTrue(self.helper("save", "Mine")["ok"])
+        painted = '{"kind": "solid", "color": "#123456"}'               # as music began
+        self.assertEqual(self.helper("look", painted)["look"]["color"], "#123456")
+        self.assertEqual(self.helper("save", "Mine")["look"]["color"], "#123456")
         self.assertFalse(self.helper("music", "stop")["music"]["on"])
         self.assertEqual(self.helper("brightness", "3")["error"], "keyboard not connected")
 
@@ -210,6 +222,10 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.helper("music", "start")["error"],
                          "music needs cava: sudo pacman -S cava")
         self.assertFalse(self.helper("status")["music"]["on"])
+
+    def test_packages_from_before_looks(self):
+        (self.lib / "theme/looks.py").unlink()
+        self.assertIn("run install.sh", self.helper("status")["error"])
 
     def test_not_installed(self):
         shutil.rmtree(self.lib)

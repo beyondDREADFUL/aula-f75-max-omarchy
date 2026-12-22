@@ -11,6 +11,13 @@ for lib in (Path(__file__).resolve().parent.parent,
         sys.path.insert(0, str(lib))
         break
 
+# `omarchy plugin update` renews only the plugin. The theme hook and the service use the installed
+# packages, and a version without looks would undo every choice at the next theme change.
+installed = Path.home() / ".local/share/aula-f75/theme"
+if installed.is_dir() and not (installed / "looks.py").exists():
+    print('{"ok": false, "error": "half updated: run install.sh in the plugin\'s folder"}')
+    sys.exit(1)
+
 try:
     from theme.widget import main
 except ImportError:     # not installed, or a Python without tomllib

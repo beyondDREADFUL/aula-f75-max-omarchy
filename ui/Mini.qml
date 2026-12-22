@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Window
 import qs.Commons
 import qs.Commons as Commons
-import "Keys.js" as Keys
+import "Keys.js" as Board
 
 // The same keyboard at about 100 px: only light, on a pitch of whole pixels so every key and
 // gap comes out equally wide.
@@ -17,7 +17,7 @@ Rectangle {
   readonly property real pitch: Math.max(4, Math.floor((room - 2 * pad) / 16 * dpr) / dpr)
   function at(v) { return Math.round(v / 39.1 * pitch * dpr) / dpr }
 
-  implicitWidth: at(Keys.WIDTH + 3) + 2 * pad
+  implicitWidth: at(Board.WIDTH + 3) + 2 * pad
   implicitHeight: at(20) + 6 * pitch - 1 + 2 * pad
   radius: Style.space(3)
   color: "#121316"
@@ -31,7 +31,7 @@ Rectangle {
   }
 
   Repeater {
-    model: Keys.KEYS
+    model: Board.KEYS
     Rectangle {
       required property var modelData
       required property int index
@@ -44,13 +44,13 @@ Rectangle {
     }
   }
   Rectangle {
-    x: root.pad + root.at(Keys.SCREEN.x); y: root.pad
+    x: root.pad + root.at(Board.SCREEN.x); y: root.pad
     width: root.at(37); height: width
     radius: 1
     color: "#3a3d43"
   }
   Rectangle {
-    x: root.pad + root.at(Keys.KNOB.x); y: root.pad
+    x: root.pad + root.at(Board.KNOB.x); y: root.pad
     width: root.at(38); height: width
     radius: width / 2
     color: "#6a6e76"

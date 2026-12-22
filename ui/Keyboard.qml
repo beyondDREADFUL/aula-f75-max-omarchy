@@ -1,17 +1,16 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import "Keys.js" as Keys
+import "Keys.js" as Board
 import "Looks.js" as Looks
 
 // The keyboard, large: caps on a dark plate with the light coming out around them.
 Rectangle {
   id: root
 
-  property var colors: []                // 80 colours in Keys.KEYS order
+  property var colors: []                // 80 colours in Board.KEYS order
   property bool lit: true                // false: not connected
   property int level: 5                  // brightness 1-5, seen as how far the light spills
-  property string fontFamily: Style.font.family
 
   // Painting. scope: what one press covers: "key", "group" or "all".
   property bool paintable: false
@@ -29,7 +28,7 @@ Rectangle {
   signal strokeEnded()
 
   readonly property real pad: Style.space(14)
-  readonly property real unit: (width - 2 * pad) / Keys.WIDTH
+  readonly property real unit: (width - 2 * pad) / Board.WIDTH
   readonly property color plate: "#121316"
   readonly property color cap: "#26282d"
 
@@ -56,27 +55,27 @@ Rectangle {
     id: field
     x: root.pad
     y: root.pad + root.at(4)
-    width: root.at(Keys.WIDTH)
+    width: root.at(Board.WIDTH)
     height: root.at(239)
 
     // The light on the plate: three soft steps under every cap, so neighbours run together.
     Repeater {
-      model: root.lit ? 3 * Keys.KEYS.length : 0
+      model: root.lit ? 3 * Board.KEYS.length : 0
       Rectangle {
         required property int index
-        readonly property var key: Keys.KEYS[index % Keys.KEYS.length]
-        readonly property int spread: Style.space([9, 6, 3][Math.floor(index / Keys.KEYS.length)])
+        readonly property var key: Board.KEYS[index % Board.KEYS.length]
+        readonly property int spread: Style.space([9, 6, 3][Math.floor(index / Board.KEYS.length)])
         x: root.at(key.x) - spread
         y: root.at(key.y) - spread
         width: root.at(key.x + key.w) - root.at(key.x) + 2 * spread
         height: root.at(key.y + key.h) - root.at(key.y) + 2 * spread
         radius: Style.space(4) + spread
-        color: Util.alpha(root.light(index % Keys.KEYS.length), 0.02 + 0.022 * root.level)
+        color: Util.alpha(root.light(index % Board.KEYS.length), 0.02 + 0.022 * root.level)
       }
     }
 
     Repeater {
-      model: Keys.KEYS
+      model: Board.KEYS
       Item {
         id: key
         required property var modelData
@@ -111,7 +110,7 @@ Rectangle {
             textFormat: Text.PlainText
             text: key.modelData.label
             color: key.pale > 0.6 ? "#14161a" : root.mix(Qt.color("#7d828a"), root.mix(key.light, Qt.color("#ffffff"), 0.8), key.strength)
-            font.family: root.fontFamily
+            font.family: Style.font.family
             font.pixelSize: Math.round(Style.font.caption * (key.modelData.label.length > 1 ? 0.9 : 1.1))
           }
         }
@@ -129,8 +128,8 @@ Rectangle {
 
     // The LCD and the knob: dark glass and a cap without a light.
     Rectangle {
-      x: root.at(Keys.SCREEN.x); y: root.at(Keys.SCREEN.y)
-      width: root.at(Keys.SCREEN.w); height: root.at(Keys.SCREEN.h)
+      x: root.at(Board.SCREEN.x); y: root.at(Board.SCREEN.y)
+      width: root.at(Board.SCREEN.w); height: root.at(Board.SCREEN.h)
       radius: Style.space(4)
       color: "#050607"
       border.width: 1
@@ -142,7 +141,7 @@ Rectangle {
           textFormat: Text.PlainText
           text: root.screenIcon
           color: "#e6e6e6"
-          font.family: root.fontFamily
+          font.family: Style.font.family
           font.pixelSize: Style.font.title
         }
         Text {
@@ -151,14 +150,14 @@ Rectangle {
           textFormat: Text.PlainText
           text: root.screenText
           color: "#b8bcc4"
-          font.family: root.fontFamily
+          font.family: Style.font.family
           font.pixelSize: Math.round(Style.font.caption * 0.8)
         }
       }
     }
     Rectangle {
-      x: root.at(Keys.KNOB.x); y: root.at(Keys.KNOB.y)
-      width: root.at(Keys.KNOB.w); height: width
+      x: root.at(Board.KNOB.x); y: root.at(Board.KNOB.y)
+      width: root.at(Board.KNOB.w); height: width
       radius: width / 2
       color: "#1d1f23"
       border.width: 1
@@ -182,8 +181,8 @@ Rectangle {
   // The keys within reach of a point: the gaps belong to the nearest key.
   function nameAt(px, py) {
     var x = (px - field.x) / unit, y = (py - field.y) / unit, best = "", near = 7
-    for (var i = 0; i < Keys.KEYS.length; i++) {
-      var k = Keys.KEYS[i]
+    for (var i = 0; i < Board.KEYS.length; i++) {
+      var k = Board.KEYS[i]
       var dx = Math.max(k.x - x, 0, x - k.x - k.w), dy = Math.max(k.y - y, 0, y - k.y - k.h)
       var d = Math.max(dx, dy)
       if (d < near) { near = d; best = k.name }
@@ -193,9 +192,9 @@ Rectangle {
 
   function covered(name) {
     if (name === "") return []
-    if (scope === "all") return Keys.KEYS.map(function(k) { return k.name })
+    if (scope === "all") return Board.KEYS.map(function(k) { return k.name })
     if (scope === "key") return [name]
-    var key = Keys.KEYS.find(function(k) { return k.name === name })
+    var key = Board.KEYS.find(function(k) { return k.name === name })
     return Looks.namesIn(key.group)
   }
 

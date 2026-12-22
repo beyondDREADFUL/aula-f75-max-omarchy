@@ -303,6 +303,24 @@ def load_looks() -> list[dict]:
     return _read_looks()[0]
 
 
+def _keep_copy(path: Path) -> None:
+    """A copy beside the file, as NAME.bad, NAME.bad2, ... Never over an older one."""
+    data, n = path.read_bytes(), 1
+    while True:
+        copy = path.with_name(f"{path.name}.bad{n if n > 1 else ''}")
+        try:
+            with copy.open("xb") as handle:
+                try:
+                    handle.write(data)
+                    handle.flush()
+                except OSError:
+                    copy.unlink()
+                    raise
+            return
+        except FileExistsError:
+            n += 1
+
+
 @contextmanager
 def edit_looks():
     """The saved looks as a list to change in place; written back when the block ends."""
@@ -310,8 +328,7 @@ def edit_looks():
         saved, damaged = _read_looks()
         yield saved
         if damaged:             # the user's own work: keep what can't be read
-            real = LOOKS_FILE.resolve()
-            os.replace(real, real.with_name("looks.json.bad"))
+            _keep_copy(LOOKS_FILE.resolve())
         _write_json(LOOKS_FILE, {"looks": saved})
         update_state()
 

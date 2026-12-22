@@ -1,7 +1,8 @@
 """The bar widget's helper (bin/aula-f75): one command, one line of JSON.
 
     status                              everything the panel shows
-    look ID|JSON                        show a built-in or saved look, or this look object
+    look ID | look JSON [ID]            show a built-in or saved look, or this look object, which
+                                        may be the one with that id without its motion
     save NAME | rename ID NAME | delete ID      saved looks
     effect NAME [SPEED] | rainbow on|off | speed 0-5 | transition STYLE | brightness 1-5
     reset                               the theme's one colour, without the rainbow
@@ -34,7 +35,7 @@ from .color import hexstr
 # the panel's still picture of the bars: a level for each column
 SAMPLE = (.35, .8, .95, .7, .5, .62, .9, .75, .4, .3, .55, .7, .45, .25, .15)
 # these would wait for the keyboard while music holds it, and "music stop" behind them
-NOT_DURING_MUSIC = ("look", "effect", "rainbow", "speed", "brightness", "reset")
+NOT_DURING_MUSIC = ("effect", "rainbow", "speed", "brightness", "reset")
 
 
 class Failed(Exception):
@@ -99,10 +100,15 @@ def _known(name: str, names, what: str) -> str:
     return name
 
 
-def look(which):
-    controller.choose_look(which)
-    # a look object comes from the panel's editor, a new one at every stroke
-    _done(controller.reapply(edit=which.lstrip().startswith("{")))
+def look(which, look_id=""):
+    edited = which.lstrip().startswith("{")     # from the panel's editor, one at every stroke
+    if controller.music_pid():
+        if not edited:
+            raise Failed("music is driving the keys")
+        controller.choose_look(which, look_id)  # a stroke made as music began: shown after it
+        return
+    controller.choose_look(which, look_id)
+    _done(controller.reapply(edit=edited))
 
 
 def save(name):
@@ -265,7 +271,7 @@ def play(action, *args):
 
 # name -> (function, fewest and most arguments)
 COMMANDS = {
-    "status": (lambda: None, 0, 0), "look": (look, 1, 1), "save": (save, 1, 1),
+    "status": (lambda: None, 0, 0), "look": (look, 1, 2), "save": (save, 1, 1),
     "rename": (rename, 2, 2), "delete": (delete, 1, 1), "effect": (effect, 1, 2),
     "rainbow": (rainbow, 1, 1), "speed": (speed, 1, 1), "transition": (transition, 1, 1),
     "brightness": (brightness, 1, 1), "reset": (reset, 0, 0), "music": (play, 1, 5),

@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
-import "Keys.js" as Keys
+import "Keys.js" as Board
 
 // One look to click: the miniature with its name under it.
 Item {
@@ -15,7 +15,6 @@ Item {
   property bool kept: false             // chosen, but a motion or the rainbow hides it
   property bool hasCursor: false
   property real room: Style.space(100)
-  readonly property alias miniWidth: mini.width
 
   signal clicked()
 

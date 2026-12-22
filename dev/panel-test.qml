@@ -35,7 +35,12 @@ Item {
     ev.mouseRelease(k, q.x, q.y, Qt.LeftButton, Qt.NoModifier, 0)
   }
   function check(name, ok, more) { out.push((ok ? "ok   " : "FAIL ") + name + (ok ? "" : "  " + JSON.stringify(more))) }
-  function reset(fx) { panel.ahead = {}; panel.editing = false; panel.unsaved = null; panel.shelf = "looks"; panel.tool = "key"; panel.brush = ""; panel.status = Looks.copy(t.fixtures[fx]); sent = []; settle() }
+  function reset(fx) { panel.ahead = {}; panel.editing = false; panel.unsaved = null; panel.seen = null; panel.discarding = false; panel.shelf = "looks"; panel.tool = "key"; panel.brush = ""; panel.status = Looks.copy(t.fixtures[fx]); sent = []; settle() }
+  function same(args, id) { return args.length === 3 && args[0] === "look" && args[2] === id && Looks.same(JSON.parse(args[1]), t.fixtures.zones.looks.find(function(l) { return l.id === id }).look) }
+  function answer(id, change) {          // the helper's status once this look is on the keys
+    var s = Looks.copy(panel.status), l = s.looks.find(function(l) { return l.id === id })
+    panel.status = Object.assign(s, { lookId: id, lookName: l.name, look: l.look, keys: l.keys, effect: l.effect || "static", rainbow: l.rainbow }, change || {}); settle()
+  }
   function is(want) { return JSON.stringify(sent) === JSON.stringify(want) }
 
   function off(a, b) {
@@ -93,9 +98,9 @@ Item {
       reset("breath"); panel.edit(); drag("a", "d")
       check("painting stops the motion first", sent.length === 2 && sent[0].join() === "effect,static,2", sent)
       click(named("Cancel"))
-      check("cancel brings look and motion back", JSON.stringify(sent.slice(2)) === '[["look","sunset"],["effect","breath","2"]]' && panel.title === "Breath in one colour", sent)
+      check("cancel brings look and motion back", sent.length === 4 && same(sent[2], "sunset") && sent[3].join() === "effect,breath,2" && panel.title === "Breath in one colour", sent)
       click(named("Back to “Sunset”"))
-      check("back to the look", JSON.stringify(sent[sent.length - 1]) === '["look","sunset"]' && panel.title === "Sunset", [sent, panel.title])
+      check("back to the look", same(sent[sent.length - 1], "sunset") && panel.title === "Sunset", [sent, panel.title])
 
       reset("painted"); click(named("Ocean"))
       check("unsaved stays in the gallery", !!named("Not saved") && panel.lookId === "ocean", panel.lookId)
@@ -144,6 +149,35 @@ Item {
       click(named("Undo")); check("one undo takes it all back", Looks.same(panel.work, t.fixtures.zones.look), panel.work)
       reset("zones"); panel.key("-"); panel.key("m")
       check("keyboard shortcuts", sent[0].join() === "brightness,3" && sent[1].join() === "music,start,--bars,rainbow,--background,off", sent)
+
+      reset("zones"); answer("night"); panel.showLook()
+      check("back to a saved look, not its motion", sent.length === 1 && same(sent[0], "night") && panel.effect === "static", sent)
+      reset("zones"); answer("night", { effect: "static" }); panel.edit(); drag("a", "d"); sent = []; click(named("Cancel"))
+      check("cancel leaves a motion that was off off", sent.length === 1 && same(sent[0], "night"), sent)
+      reset("zones"); answer("my-desk"); click(walk(panel, function(i) { return i.tooltipText === "Delete" })); answer("night", { effect: "static" })
+      check("a question about a look goes with it", !panel.deleting && !named("Delete it for good?"), panel.deleting)
+      answer("my-desk"); panel.renaming = true; answer("sunset")
+      check("and so does its new name", !panel.renaming, panel.renaming)
+      reset("painted"); answer("ocean")
+      check("a painting replaced from elsewhere is kept", !!panel.unsaved && Looks.same(panel.unsaved.look, t.fixtures.painted.look), panel.unsaved)
+      panel.edit(); drag("a", "d"); panel.save("Other")
+      check("saving another keeps it too", !!panel.unsaved && Looks.same(panel.unsaved.look, t.fixtures.painted.look), panel.unsaved)
+      reset("zones"); panel.edit(); drag("a", "d"); panel.status = Object.assign(Looks.copy(t.fixtures.zones), { lookId: "", look: JSON.parse(sent[0][1]) })
+      click(named("Cancel")); answer("layers")
+      check("but not one that was cancelled", panel.unsaved === null, panel.unsaved)
+      reset("zones"); panel.edit(); drag("a", "d"); panel.status = Looks.copy(t.fixtures.music); settle()
+      check("music closes the editor", !panel.editing && panel.shelf === "music", panel.shelf)
+
+      reset("zones"); panel.edit(); settle()
+      var name = walk(panel, function(i) { return i.maximumLength === 40 })
+      name.text = " my  DESK "
+      check("a name in other letters is the same name", !!named("Replace that look"), name.text)
+      name.forceActiveFocus(); settle(); var was = panel.typing
+      ev.keyClick(Qt.Key_Escape, Qt.NoModifier, 0)
+      check("Escape leaves the name field", was && !panel.typing && panel.editing, [was, panel.typing])
+      panel.back(); answer("my-desk"); panel.renaming = true; settle(); was = panel.typing
+      ev.keyClick(Qt.Key_Escape, Qt.NoModifier, 0)
+      check("Escape stops renaming", was && !panel.typing, [was, panel.typing])
       engine()
       log.text = out.join("\n")
       out.forEach(function(line) { console.log("PANEL_TEST " + line) })

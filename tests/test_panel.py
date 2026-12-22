@@ -58,7 +58,8 @@ class Panel(Helper):
         lines = out.stdout.splitlines()
         self.assertIn("done", lines, out.stdout + out.stderr)
         self.assertGreater(sum(line.startswith("ok ") for line in lines), 30)
-        self.assertEqual([line for line in lines if line.startswith(("FAIL", "WARN", "error"))], [])
+        self.assertEqual([line for line in lines if not line.startswith("ok ") and line != "done"
+                          and "(drawn at" not in line], [])
 
 
 if __name__ == "__main__":

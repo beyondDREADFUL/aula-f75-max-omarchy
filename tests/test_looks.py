@@ -113,6 +113,7 @@ class SavedLooks(Isolated):
 
     def test_corrupt_files_are_no_looks_and_are_kept(self):
         cfg.LOOKS_FILE.parent.mkdir()
+        kept = []
         good = {"id": "ok", "name": "Ok", "look": WASD, "effect": [], "speed": True}
         for text in ("{", "[]", "[" * 100000, '{"looks": 3}', "\0", json.dumps({"looks": [
                 good, good, 3, None, {**good, "id": "theme"}, {**good, "id": "../x"},
@@ -121,9 +122,20 @@ class SavedLooks(Isolated):
             entries = cfg.load_looks()
             self.assertIn([e["id"] for e in entries], ([], ["ok"]))
             controller.save_look_as("New")
-            self.assertEqual(cfg.LOOKS_FILE.with_name("looks.json.bad").read_text(), text)
+            copies = list(cfg.LOOKS_FILE.parent.glob("looks.json.bad*"))
+            self.assertIn(text, [copy.read_text() for copy in copies])
+            kept.append(text)
+            self.assertEqual(len(copies), len(kept))        # none is written over
             self.assertEqual(self.saved()[-1]["id"], "new")
         self.assertEqual((entries[0]["effect"], entries[0]["speed"]), ("static", 3))
+
+    def test_a_full_disk_leaves_the_file(self):
+        cfg.LOOKS_FILE.parent.mkdir()
+        cfg.LOOKS_FILE.write_text(text := '{"looks": [3]}')
+        with mock.patch("theme.config._write_json", side_effect=OSError("full")), \
+                self.assertRaises(OSError):
+            controller.save_look_as("New")
+        self.assertEqual(cfg.LOOKS_FILE.read_text(), text)
 
     def test_a_symlinked_file_stays_one(self):
         real = self.state / "dotfiles.json"

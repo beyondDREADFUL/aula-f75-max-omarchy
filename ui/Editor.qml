@@ -128,6 +128,7 @@ Column {
         maximumLength: 7
         text: root.chosen.charAt(0) === "#" ? root.chosen : ""
         onTextEdited: if (good) root.brushPicked("#" + text.trim().replace("#", "").toUpperCase())
+        Keys.onEscapePressed: focus = false
       }
     }
   }
@@ -267,7 +268,7 @@ Column {
   Item {
     width: parent.width
     height: Style.space(30)
-    readonly property bool replaces: root.savedNames.indexOf(nameField.text.trim()) >= 0
+    readonly property bool replaces: root.savedNames.some(function(n) { return Looks.nameKey(n) === Looks.nameKey(nameField.text) })
     Label { width: root.labelWidth; anchors.verticalCenter: parent.verticalCenter; quiet: true; text: "Name" }
     TextField {
       id: nameField
@@ -278,11 +279,13 @@ Column {
       maximumLength: 40
       text: root.suggestedName
       onAccepted: if (text.trim() !== "") root.saved(text.trim())
+      Keys.onEscapePressed: focus = false
     }
     Button {
       x: root.labelWidth + nameField.width + Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      text: parent.replaces ? "Save changes" : "Save to yours"
+      text: !parent.replaces ? "Save to yours"
+        : Looks.nameKey(nameField.text) === Looks.nameKey(root.suggestedName) ? "Save changes" : "Replace that look"
       active: true
       bordered: true
       foreground: Commons.Color.popups.text

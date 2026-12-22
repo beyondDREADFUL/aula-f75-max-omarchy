@@ -1,13 +1,16 @@
 .pragma library
 .import "Keys.js" as Keys
 
-// The look engine of theme/looks.py, so an edit shows at once; dev/test-panel compares the two.
+// The look engine of theme/looks.py, so an edit shows at once; tests/test_panel.py compares the two.
 var ROLES = ["accent", "second", "third", "soft", "dim", "off"]
 var GROUPS = ["letters", "numbers", "function", "modifiers", "navigation", "accents"]
 var GROUP_NAMES = { letters: "Letters", numbers: "Numbers", "function": "F keys",
                     modifiers: "Modifiers", navigation: "Arrows, Del, Page", accents: "Esc, Enter, Space" }
 var DIRECTIONS = ["right", "down", "diagonal", "out"]
 var MAX_STOPS = 5
+
+// Names that are equal here are one name to the helper.
+function nameKey(name) { return name.trim().replace(/\s+/g, " ").toLowerCase() }
 
 var SOLID = { white: "#FFFFFF", red: "#FF0000", orange: "#FF6400", yellow: "#FFDC00", green: "#00FF00",
               cyan: "#00FFFF", blue: "#0000FF", purple: "#A000FF" }

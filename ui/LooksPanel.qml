@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
-import "Keys.js" as Keys
+import "Keys.js" as Board
 import "Looks.js" as Looks
 
 // Pick a look by seeing it: the keyboard as it is now, and every other look under it.
@@ -59,14 +59,17 @@ Item {
 
   // An answer that says what was expected settles it; one for an older click changes nothing.
   onStatusChanged: {
+    keepReplaced()
     var left = {}
     for (var k in ahead) if (busy !== "" && JSON.stringify(ahead[k]) !== JSON.stringify(status[k])) left[k] = ahead[k]
     ahead = left
     if (unsaved && status && status.looks && status.looks.some(function(l) { return Looks.same(l.look, root.unsaved.look) })) unsaved = null
-    if (status && status.music && status.music.on) shelf = "music"
+    if (status && status.music && status.music.on) { done(); shelf = "music" }    // it locks the looks
   }
+  // It names the look on the keys: a question about the last one no longer holds.
+  onLookIdChanged: { renaming = false; deleting = false }
   onBusyChanged: if (busy === "") Qt.callLater(function() { if (root.busy === "") root.ahead = ({}) })
-  onErrorChanged: if (error !== "") ahead = ({})
+  onErrorChanged: if (error !== "") { ahead = ({}); discarding = false }
 
   readonly property var keysNow: editing && work ? Looks.render(work, roles)
     : music.on ? (ahead.music ? Looks.bars(music.bars, music.background, shown.main) : music.keys)
@@ -97,6 +100,17 @@ Item {
 
   property var unsaved: null             // the last look of your own that isn't saved, for this session
 
+  property var seen: null                // the status before this one
+  property bool discarding: false        // Cancel is on its way to the old look
+
+  // Another look has replaced one that wasn't saved, from here, the bar, a terminal or a key.
+  function keepReplaced() {
+    var before = seen
+    seen = status
+    if (!status || !status.lookId || !before || before.lookId) return
+    if (!discarding) unsaved = { look: before.look, keys: before.keys }
+    discarding = false
+  }
   function keepUnsaved() { if (lookId === "" && status) unsaved = { look: look, keys: shown.keys } }
 
   function pick(item) {
@@ -112,11 +126,12 @@ Item {
     else run(["look", item.id])
   }
 
-  function sendLook(value) { run(["look", JSON.stringify(value)]) }
+  // With an id: this saved or built-in look, without the motion saved with it.
+  function sendLook(value, id) { run(["look", JSON.stringify(value)].concat(id ? [id] : [])) }
 
   function showLook() {                  // out of the motion or rainbow that covers it
-    if (entry) { pick(Object.assign({}, entry, { effect: "", speed: -1, rainbow: false })); if (own && effect !== "static") setEffect("static") }
-    else { expect({ rainbow: false, effect: "static" }); sendLook(look) }
+    expect({ rainbow: false, effect: Looks.uniform(shown.keys) ? effect : "static" })
+    sendLook(look, lookId)
   }
 
   function setEffect(name) { expect({ effect: name }); run(["effect", name, String(shown.speed)]) }
@@ -202,7 +217,7 @@ Item {
   property var beforeBrush: null         // the look when the pointer went down in the colour field
 
   function withBrush(value) {            // the look with this colour, for tools that apply it at once
-    if (tool === "all") return painted(Keys.KEYS.map(function(k) { return k.name }), value)
+    if (tool === "all") return painted(Board.KEYS.map(function(k) { return k.name }), value)
     var stops = Looks.fadeStops(work)
     stops[Math.min(stop, stops.length - 1)] = value
     return Looks.withFade(work, stops, work.kind === "gradient" ? work.direction : "right")
@@ -232,7 +247,6 @@ Item {
     if (!touched) sendLook(work)         // save takes the look on the keys
     run(["save", name])
     expect({ lookName: name })
-    unsaved = null
     editing = false
     work = null
     shelf = "looks"
@@ -243,21 +257,22 @@ Item {
     editing = false
     work = null
     if (!touched) return
+    discarding = back.lookId !== ""
     expect(back)
-    if (back.lookId !== "") run(["look", back.lookId])
-    else sendLook(back.look)
+    sendLook(back.look, back.lookId)
     if (back.effect !== "static") run(["effect", back.effect, String(back.speed)])
     if (back.rainbow) run(["rainbow", "on"])
   }
 
   function freeName() {
-    var taken = looks.map(function(l) { return l.name })
+    var taken = looks.map(function(l) { return Looks.nameKey(l.name) })
+    function free(name) { return taken.indexOf(Looks.nameKey(name)) < 0 }
     var from = snapshot && snapshot.lookId !== "" ? snapshot : null
     var saved = from && looks.some(function(l) { return l.id === from.lookId && !l.builtin })
     if (saved) return from.lookName
     var base = from ? from.lookName : "My look", n = from ? 2 : 1
-    if (n === 1 && taken.indexOf(base) < 0) return base
-    for (n = 2; taken.indexOf(base + " " + n) >= 0; n++);
+    if (n === 1 && free(base)) return base
+    for (n = 2; !free(base + " " + n); n++);
     return base + " " + n
   }
 
@@ -338,6 +353,7 @@ Item {
           text: root.lookName
           onVisibleChanged: if (visible) { text = root.lookName; forceActiveFocus(); selectAll() }
           onAccepted: root.rename(text)
+          Keys.onEscapePressed: root.renaming = false
         }
         Label {
           width: parent.width
@@ -395,7 +411,8 @@ Item {
         }
         Button {
           visible: root.connected && !root.editing && !root.music.on && root.hidden
-          text: "Back to " + root.quoted; bordered: true; foreground: Commons.Color.popups.text
+          text: "Back to " + root.quoted.replace(/[<>&]/g, "");    // 4.0's Button reads markup
+          bordered: true; foreground: Commons.Color.popups.text
           width: Math.min(implicitWidth, Style.space(240))
           onClicked: root.showLook()
         }
@@ -559,7 +576,7 @@ Item {
         onGroupPicked: function(group) { root.change(Looks.withGroup(root.work, group, root.brush)) }
         onStopPicked: function(i) { root.stop = i }
         onFadePicked: function(stops, direction) { root.change(Looks.withFade(root.work, stops, direction)) }
-        onCleared: root.change(Looks.withKeys(root.work, Keys.KEYS.map(function(k) { return k.name }), ""))
+        onCleared: root.change(Looks.withKeys(root.work, Board.KEYS.map(function(k) { return k.name }), ""))
         onSaved: function(name) { root.save(name) }
         onCancelled: root.cancel()
       }

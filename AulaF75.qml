@@ -67,6 +67,8 @@ Panel {
 
   function run(args) {
     root.error = ""
+    // the panel is what remembers a look that isn't saved, so it must exist before that goes
+    if (root.status && root.status.lookId === "") root.wasOpened = true
     root.send(args)
   }
 

@@ -387,6 +387,13 @@ class UnpinAfterApply(Apply):
                                     kb=FakeKb())[0], 0)
         self.assertEqual(self.look()["color"], "accent")
 
+    def test_the_colour_that_replaced_the_pin_stays_for_now(self):
+        self.pin("#00ff00")
+        self.apply("apply", "--color", "#0000ff", "--exact", "--unpin", kb=FakeKb())
+        self.assertTrue(cfg.load_state()["picked"])
+        self.apply("set-brightness", "3", kb=FakeKb())
+        self.assertEqual(cfg.load_state()["target"], "#0000FF")
+
     def test_unpin_does_not_clear_a_new_pin(self):
         self.apply("apply", "--color", "#ff0000", "--pin", "--unpin", kb=FakeKb())
         self.assertEqual(self.look(), {"kind": "solid", "color": hexstr(vivid((255, 0, 0), CONFIG))})

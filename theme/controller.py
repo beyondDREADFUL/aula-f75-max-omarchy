@@ -189,8 +189,9 @@ def _parse_look(text: str) -> dict:
         raise ValueError("the look is not valid JSON") from exc
 
 
-def choose_look(which: str) -> None:
-    """Make `which` the current look: an id, "next", "previous", or a look as JSON. It turns
+def choose_look(which: str, look_id: str = "") -> None:
+    """Make `which` the current look: an id, "next", "previous", or a look as JSON, with the id
+    of the look it is if that isn't new. It turns
     the rainbow off. A saved look brings its motion; another keeps the effect, unless that
     would hide a pattern."""
     with cfg.locked():          # two presses of a "next" key must take two steps
@@ -210,7 +211,7 @@ def choose_look(which: str) -> None:
             entry = entries[ids.index(which)]
             look = entry["look"]
         hidden = config["effect"] != "static" and Shown(config, look).pattern
-        cfg.save_look(look, entry.get("id", ""))
+        cfg.save_look(look, entry.get("id", look_id[:60]))
         if entry.get("effect"):
             cfg.save_effect(entry["effect"], entry["speed"])
         elif hidden:
@@ -559,6 +560,8 @@ def apply(args) -> Outcome:
         return Outcome(1, "the keys don't show the new colours")
     if args.unpin and not args.pin:
         forget_colour()         # only now: a failed apply keeps the old colour
+        if plan.picked:
+            cfg.update_state(picked=True)       # it is still on the keys
     return Outcome()
 
 
